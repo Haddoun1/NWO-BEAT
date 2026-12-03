@@ -63,37 +63,20 @@
             </div>
 
             <button id="btn-nagesprekken" class="btn btn-licht route-menu-knop" type="button">
-                💬 Nagesprekken <span id="nagesprekken-aantal" class="aantal">0</span>
+                Nagesprekken <span id="nagesprekken-aantal" class="aantal">0</span>
             </button>
         </aside>
 
         <!-- Route plannen en volgen -->
         <section id="route-paneel" class="kaart-blok paneel route-paneel" aria-label="Route" hidden>
             <div class="route-kop">
-                <h2>🧭 Route</h2>
+                <h2>Route</h2>
                 <button class="sluit-knop" type="button" id="btn-route-sluit" aria-label="Route sluiten">✕</button>
             </div>
 
-            <form id="route-form" class="route-form" novalidate>
-                <div class="route-velden">
-                    <label class="route-veld">
-                        <span class="route-stip route-stip-van" aria-hidden="true"></span>
-                        <input id="route-van" placeholder="📍 Mijn locatie" aria-label="Vertrekpunt (leeg = mijn locatie)" autocomplete="off">
-                    </label>
-                    <div id="route-stops" class="route-stops"></div>
-                    <label class="route-veld">
-                        <span class="route-stip route-stip-naar" aria-hidden="true"></span>
-                        <input id="route-naar" placeholder="Waar wil je heen?" aria-label="Bestemming" autocomplete="off">
-                    </label>
-                    <button id="btn-route-wissel" class="route-wissel" type="button" aria-label="Vertrek en bestemming omdraaien" title="Omdraaien">⇅</button>
-                </div>
-                <button id="btn-stop-toevoegen" class="route-stop-toevoegen" type="button">＋ Tussenstop toevoegen</button>
-                <!-- Alleen lopen: auto en fiets staan uit. Het (verborgen) keuzerondje blijft zodat de code werkt. -->
-                <input type="radio" name="vervoer" value="lopen" checked hidden>
-                <button class="btn btn-primary route-plan-knop" type="submit">Route zoeken</button>
-            </form>
-
-            <div id="route-resultaat" class="route-resultaat" hidden>
+            <!-- Bovenaan zodra er een route is: naam, duur en de startknop -->
+            <div id="route-top" class="route-resultaat route-top" hidden>
+                <h3 id="route-naam" class="route-naam"></h3>
                 <div class="route-samenvatting">
                     <strong id="route-tijd"></strong>
                     <span id="route-afstand"></span>
@@ -114,11 +97,32 @@
                     <button id="btn-route-opslaan" class="btn btn-licht" type="button" title="Route opslaan">☆ Opslaan</button>
                     <button id="btn-geluid" class="btn btn-licht" type="button" aria-pressed="true" title="Gesproken aanwijzingen">🔊</button>
                 </div>
+            </div>
 
+            <form id="route-form" class="route-form" novalidate>
+                <div class="route-velden">
+                    <label class="route-veld">
+                        <span class="route-stip route-stip-van" aria-hidden="true"></span>
+                        <input id="route-van" placeholder="Mijn locatie" aria-label="Vertrekpunt (leeg = mijn locatie)" autocomplete="off">
+                    </label>
+                    <div id="route-stops" class="route-stops"></div>
+                    <label class="route-veld">
+                        <span class="route-stip route-stip-naar" aria-hidden="true"></span>
+                        <input id="route-naar" placeholder="Waar wil je heen?" aria-label="Bestemming" autocomplete="off">
+                    </label>
+                    <button id="btn-route-wissel" class="route-wissel" type="button" aria-label="Vertrek en bestemming omdraaien" title="Omdraaien">⇅</button>
+                </div>
+                <button id="btn-stop-toevoegen" class="route-stop-toevoegen" type="button">＋ Tussenstop toevoegen</button>
+                <!-- Alleen lopen: auto en fiets staan uit. Het (verborgen) keuzerondje blijft zodat de code werkt. -->
+                <input type="radio" name="vervoer" value="lopen" checked hidden>
+                <button class="btn btn-primary route-plan-knop" type="submit">Route zoeken</button>
+            </form>
+
+            <div id="route-resultaat" class="route-resultaat" hidden>
                 <!-- Opdrachtkaarten: vooraf aanmaken, tijdens de route invullen -->
                 <section class="opdrachten" aria-label="Opdrachten">
                     <div class="opdrachten-kop">
-                        <h3>📋 Opdrachten <span id="opdrachten-aantal" class="aantal">0</span></h3>
+                        <h3>Opdrachten <span id="opdrachten-aantal" class="aantal">0</span></h3>
                         <button id="btn-opdracht-nieuw" class="btn btn-klein btn-licht" type="button">＋ Opdracht</button>
                     </div>
                     <p id="opdrachten-leeg" class="opdrachten-leeg">Leg vooraf vast welke handelingen de expert op of rond de route doet.</p>
@@ -132,12 +136,12 @@
         <!-- Nagesprekken: plannen, houden en terugkijken -->
         <section id="nagesprek-paneel" class="kaart-blok paneel nagesprek-paneel" aria-label="Nagesprekken" hidden>
             <div class="route-kop">
-                <h2>💬 Nagesprekken</h2>
+                <h2>Nagesprekken</h2>
                 <button class="sluit-knop" type="button" id="btn-nagesprek-paneel-sluit" aria-label="Nagesprekken sluiten">✕</button>
             </div>
             <div class="nagesprek-knoppen">
                 <button class="btn btn-primary" type="button" data-nieuw-nagesprek="direct">▶ Nu houden</button>
-                <button class="btn btn-licht" type="button" data-nieuw-nagesprek="later">📅 Inplannen</button>
+                <button class="btn btn-licht" type="button" data-nieuw-nagesprek="later">Inplannen</button>
             </div>
             <ul id="nagesprek-lijst" class="lijst"></ul>
             <div id="nagesprek-leeg" class="leeg">
@@ -156,11 +160,11 @@
     </button>
 
     <button id="btn-nieuw" class="fab" type="button" aria-label="Obstakel melden">
-        <span class="fab-plus">+</span><span class="fab-tekst">Melden</span>
+        <span class="fab-plus">+</span><span class="fab-tekst">Obstakel</span>
     </button>
 
     <div id="plaats-hint" class="plaats-hint" hidden>
-        <span class="hint-pin">📍</span> Tik op de kaart waar het obstakel is
+        Tik op de kaart waar het obstakel is
         <button id="btn-annuleer-plaats" class="btn btn-klein btn-licht" type="button">Annuleer</button>
     </div>
 
@@ -392,7 +396,7 @@
             </div>
 
             <div class="dialoog-voet">
-                <button class="btn btn-gevaar voet-links" type="button" id="btn-opdracht-verwijder" hidden>🗑️ Verwijderen</button>
+                <button class="btn btn-gevaar voet-links" type="button" id="btn-opdracht-verwijder" hidden>Verwijderen</button>
                 <button class="btn btn-licht" type="button" data-opdracht-sluit>Annuleren</button>
                 <button class="btn btn-primary" type="submit">Opslaan ✓</button>
             </div>
@@ -412,14 +416,27 @@
 
             <div class="dialoog-inhoud">
                 <p id="afsluit-samenvatting" class="kaart-samenvatting"></p>
+                <p class="dicteer-status" hidden role="status"><span class="opname-stip"></span> <span class="dicteer-tekst"></span></p>
 
-                <section class="zeg-tegen">
-                    <h3>Vraag aan de expert</h3>
-                    <ul>
-                        <li>“Hoe heb je de route ervaren?”</li>
-                        <li>“Zijn er nog dingen die we onderweg niet hebben besproken?”</li>
-                    </ul>
-                </section>
+                <h3 class="kaart-deel">Vraag aan de expert</h3>
+
+                <fieldset class="stap">
+                    <legend>Hoe was de route?</legend>
+                    <p class="stap-vraag">“Hoe heb je de route ervaren?”</p>
+                    <div class="dicteer-veld">
+                        <textarea name="ervaring" rows="3" aria-label="Hoe heb je de route ervaren?"></textarea>
+                        <button type="button" class="mic-knop" data-dicteer="ervaring" aria-label="Ervaring inspreken" title="Inspreken"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3" fill="currentColor"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+                    </div>
+                </fieldset>
+
+                <fieldset class="stap">
+                    <legend>Nog iets vergeten?</legend>
+                    <p class="stap-vraag">“Zijn er nog dingen die we onderweg niet hebben besproken?”</p>
+                    <div class="dicteer-veld">
+                        <textarea name="aanvulling" rows="3" aria-label="Nog niet besproken"></textarea>
+                        <button type="button" class="mic-knop" data-dicteer="aanvulling" aria-label="Aanvulling inspreken" title="Inspreken"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3" fill="currentColor"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+                    </div>
+                </fieldset>
 
                 <fieldset class="stap">
                     <legend>Nagesprek</legend>
@@ -529,7 +546,7 @@
             </div>
 
             <div class="dialoog-voet">
-                <button class="btn btn-gevaar voet-links" type="button" id="btn-nagesprek-verwijder" hidden>🗑️ Verwijderen</button>
+                <button class="btn btn-gevaar voet-links" type="button" id="btn-nagesprek-verwijder" hidden>Verwijderen</button>
                 <button class="btn btn-licht" type="button" data-nagesprek-sluit>Annuleren</button>
                 <button class="btn btn-primary" type="submit">Opslaan ✓</button>
             </div>
@@ -539,13 +556,13 @@
     <!-- Webcam -->
     <dialog id="camera-dialoog" class="dialoog camera-dialoog" aria-label="Camera">
         <div class="dialoog-kop">
-            <h2>Say cheese 📸</h2>
+            <h2>Foto maken</h2>
         </div>
         <div class="dialoog-inhoud">
             <video id="camera-video" autoplay playsinline muted></video>
         </div>
         <div class="dialoog-voet">
-            <button id="btn-camera-wissel" class="btn btn-licht" type="button" hidden>🔄 Wissel</button>
+            <button id="btn-camera-wissel" class="btn btn-licht" type="button" hidden>Wissel camera</button>
             <button id="btn-camera-annuleer" class="btn btn-licht" type="button">Annuleren</button>
             <button id="btn-camera-foto" class="btn btn-primary" type="button">Maak foto</button>
         </div>
