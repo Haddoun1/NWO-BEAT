@@ -2443,6 +2443,44 @@ map.on("dragstart", () => {
 const VERVOER = {
     lopen: { label: "Lopen", icoon: "🚶" },
 };
+/**
+ * Vaste routes: staan voor iedereen bovenaan de lijst en kunnen niet verwijderd of hernoemd worden.
+ * Worden niet in localStorage bewaard. Een hoge `opgeslagen`-waarde houdt ze bovenaan (hoogste eerst).
+ */
+const VASTE_ROUTES = [
+    {
+        id: "vast-route-a",
+        naam: "Route A Transect Walk Day",
+        // Op de stoep aan de oostkant van de Parnassusweg (niet bij de trap naar de ondergrondse Brittenpassage)
+        van: { lat: 52.3384, lng: 4.86897, label: "AH Benjamin Brittenstraat" },
+        stops: [
+            { lat: 52.33681, lng: 4.86832, label: "Vascobelo, Parnassusweg" },
+            { lat: 52.33526, lng: 4.86834, label: "Daily Snacks, Parnassusweg" },
+            // Langs de noordkant van De Boelelaan, zodat de route pas bij het zebrapad bij halte De Boelelaan/VU oversteekt
+            { lat: 52.33522, lng: 4.867, label: "De Boelelaan (noordzijde)" },
+        ],
+        naar: { lat: 52.33489, lng: 4.86442, label: "De Boelelaan 1111A" },
+        vervoer: "lopen",
+        opgeslagen: Number.MAX_SAFE_INTEGER,
+        vast: true,
+    },
+    {
+        // Zelfde begin als Route A, maar aan de oostkant van de Parnassusweg
+        id: "vast-route-b",
+        naam: "Route B",
+        van: { lat: 52.3384, lng: 4.86897, label: "Benjamin Brittenstraat 2B" },
+        stops: [
+            { lat: 52.33557, lng: 4.86929, label: "Parnassusweg 875" },
+            // Langs de noordkant van De Boelelaan, zodat de route pas bij het zebrapad bij halte De Boelelaan/VU oversteekt
+            { lat: 52.33522, lng: 4.867, label: "De Boelelaan (noordzijde)" },
+        ],
+        naar: { lat: 52.33489, lng: 4.86416, label: "De Boelelaan 1111C" },
+        vervoer: "lopen",
+        opgeslagen: Number.MAX_SAFE_INTEGER - 1, // onder Route A
+        vast: true,
+    },
+];
+
 const btnRouteOpslaan = document.getElementById("btn-route-opslaan");
 const opgeslagenLijst = document.getElementById("lijst");
 
@@ -2456,7 +2494,7 @@ function laadRoutes() {
 
 function bewaarRoutes() {
     try {
-        localStorage.setItem(ROUTES_SLEUTEL, JSON.stringify(opgeslagenRoutes));
+        localStorage.setItem(ROUTES_SLEUTEL, JSON.stringify(opgeslagenRoutes.filter((r) => !r.vast)));
         return true;
     } catch (err) {
         console.warn("Opslaan mislukt", err);
@@ -2464,7 +2502,7 @@ function bewaarRoutes() {
     }
 }
 
-let opgeslagenRoutes = laadRoutes();
+let opgeslagenRoutes = [...VASTE_ROUTES, ...laadRoutes()];
 
 const puntLabel = (p) => (p ? p.label : "Mijn locatie");
 const zelfdePunt = (a, b) => (!a && !b) || (a && b && L.latLng(a).distanceTo(b) < 10);
@@ -2503,7 +2541,9 @@ function werkOpslaanKnopBij() {
     const g = huidigeRouteGegevens();
     const al = g && zoekOpgeslagen(g);
     btnRouteOpslaan.textContent = al ? "★ Opgeslagen" : "☆ Opslaan";
-    btnRouteOpslaan.title = al ? `Opgeslagen als "${routeNaam(al)}" — tik om niet meer op te slaan` : "Route opslaan";
+    btnRouteOpslaan.title = al?.vast
+        ? "Vaste route: staat voor iedereen in de lijst"
+        : al ? `Opgeslagen als "${routeNaam(al)}" — tik om niet meer op te slaan` : "Route opslaan";
     btnRouteOpslaan.classList.toggle("opgeslagen", !!al);
     // Naam bovenaan het routepaneel: de opgeslagen naam, anders naar de bestemming
     const bestemming = routePunten.naar?.label || routeNaarInput.value.trim();
@@ -2531,14 +2571,18 @@ function renderOpgeslagen() {
                         ${r.stops?.length ? `<small>via ${r.stops.map((st) => escapeHtml(st.label)).join(", ")}</small>` : ""}
                         <span class="lijst-tags">
                             <span class="tag">${v.label}</span>
-                            <span class="tag">Opgeslagen ${formatDatum(r.opgeslagen)}</span>
+                            <span class="tag">${r.vast ? "Vaste route" : `Opgeslagen ${formatDatum(r.opgeslagen)}`}</span>
                         </span>
                     </span>
                 </button>
-                <span class="route-item-knoppen">
+                ${
+                    r.vast
+                        ? ""
+                        : `<span class="route-item-knoppen">
                     <button class="route-item-knop" type="button" data-hernoem-route="${r.id}" aria-label="Route ${escapeHtml(routeNaam(r))} hernoemen" title="Naam wijzigen">✏️</button>
                     <button class="route-item-knop" type="button" data-wis-route="${r.id}" aria-label="Route ${escapeHtml(routeNaam(r))} verwijderen" title="Verwijderen">🗑️</button>
-                </span>
+                </span>`
+                }
             </li>`;
         })
         .join("");
@@ -2551,6 +2595,10 @@ btnRouteOpslaan.addEventListener("click", async () => {
         return;
     }
     const al = zoekOpgeslagen(g);
+    if (al?.vast) {
+        toast("Dit is een vaste route en staat al voor iedereen in de lijst.", "info", 4000);
+        return;
+    }
     if (al) {
         opgeslagenRoutes = opgeslagenRoutes.filter((r) => r !== al);
         bewaarRoutes();
