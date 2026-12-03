@@ -1488,6 +1488,17 @@ textarea {
     padding: 20px 24px 24px;
 }
 
+/* Groene startknop voor de route, zodat hij eruit springt */
+.btn-start {
+    background: linear-gradient(135deg, #2bb57f, var(--actief));
+    color: #fff;
+    box-shadow: 0 6px 16px rgba(31, 157, 107, 0.35);
+}
+
+.btn-start:hover {
+    box-shadow: 0 8px 22px rgba(31, 157, 107, 0.5);
+}
+
 .btn-gevaar-vol {
     background: linear-gradient(135deg, #ff5577, var(--gevaar));
     box-shadow: 0 6px 16px rgba(229, 41, 74, 0.35);

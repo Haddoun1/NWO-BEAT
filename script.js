@@ -2307,7 +2307,7 @@ async function startVolgen() {
     zetPlaatsModus(false);
     zetMeldKnop(true);
     btnVolgen.textContent = "■ Stoppen";
-    btnVolgen.classList.replace("btn-primary", "btn-gevaar-vol");
+    btnVolgen.classList.replace("btn-start", "btn-gevaar-vol");
     navStap.hidden = false;
     toonRouteWaarschuwing();
     houdSchermAan();
@@ -2321,8 +2321,8 @@ function stopVolgen({ stil = false } = {}) {
     volgen = false;
     document.body.classList.remove("volg-modus");
     zetMeldKnop(false);
-    btnVolgen.textContent = "▶ Route volgen";
-    btnVolgen.classList.replace("btn-gevaar-vol", "btn-primary");
+    btnVolgen.textContent = "▶ Route starten";
+    btnVolgen.classList.replace("btn-gevaar-vol", "btn-start");
     navStap.hidden = true;
     routeStappenLijst.querySelector(".nu")?.classList.remove("nu");
     if (!stil && "speechSynthesis" in window) speechSynthesis.cancel();
