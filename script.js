@@ -2467,7 +2467,7 @@ const VASTE_ROUTES = [
     {
         // Zelfde begin als Route A, maar aan de oostkant van de Parnassusweg
         id: "vast-route-b",
-        naam: "Route B",
+        naam: "Route B Transect Walk Day",
         van: { lat: 52.3384, lng: 4.86897, label: "Benjamin Brittenstraat 2B" },
         stops: [
             { lat: 52.33557, lng: 4.86929, label: "Parnassusweg 875" },
