@@ -256,6 +256,29 @@ function wisGeluiden(ids = []) {
     return geluidActie("readwrite", (opslag) => void ids.forEach((id) => opslag.delete(id))).catch(() => {});
 }
 
+/**
+ * Zet een opname in een audiospeler. Opnames uit Chrome/Edge (webm) hebben geen lengte in het bestand,
+ * waardoor de speler op 0:00 blijft staan en niet goed afspeelt. Door één keer naar het einde te springen
+ * rekent de browser de lengte uit; daarna gaat de speler terug naar het begin.
+ */
+function zetGeluidBron(audio, url) {
+    audio.addEventListener(
+        "loadedmetadata",
+        () => {
+            if (audio.duration !== Infinity && !Number.isNaN(audio.duration)) return;
+            const terug = () => {
+                audio.removeEventListener("timeupdate", terug);
+                audio.currentTime = 0;
+            };
+            audio.addEventListener("timeupdate", terug);
+            audio.currentTime = 1e101;
+        },
+        { once: true }
+    );
+    audio.preload = "metadata";
+    audio.src = url;
+}
+
 function opnameFout() {
     if (!window.isSecureContext) {
         return "Opnemen werkt alleen via een beveiligde verbinding (https of localhost). Via een http://192.168…-adres blokkeert de browser de microfoon.";
@@ -306,7 +329,7 @@ function maakOpnameBlok(blok) {
             .map(
                 (o, i) => `
                 <li data-id="${o.id}">
-                    <span class="opname-label">🎙️ Opname ${i + 1} <small>${tijdLabel(o.tijd)} · ${formatOpnameDuur(o.duur)}</small></span>
+                    <span class="opname-label">Opname ${i + 1} <small>${tijdLabel(o.tijd)} · ${formatOpnameDuur(o.duur)}</small></span>
                     <audio controls preload="metadata"></audio>
                     <button type="button" class="opname-wis" data-wis="${o.id}" aria-label="Opname ${i + 1} verwijderen" title="Verwijderen">🗑️</button>
                 </li>`
@@ -322,7 +345,7 @@ function maakOpnameBlok(blok) {
             }
             const url = URL.createObjectURL(blob);
             urls.push(url);
-            audio.src = url;
+            zetGeluidBron(audio, url);
         });
         werkKnopBij();
     }
@@ -347,7 +370,8 @@ function maakOpnameBlok(blok) {
         recorder = new MediaRecorder(stream);
         recorder.ondataavailable = (e) => e.data.size && stukjes.push(e.data);
         recorder.onstop = naOpname;
-        recorder.start(1000);
+        // Zonder tijdsplitsing: Safari maakt anders een opname in losse stukjes die niet afspeelt (blijft op 0:00)
+        recorder.start();
         begin = Date.now();
         klok = setInterval(werkKnopBij, 500);
         werkKnopBij();
@@ -446,7 +470,7 @@ function maakOpnameBlok(blok) {
 function geluidenHtml(m) {
     if (!m.geluiden?.length) return "";
     const spelers = m.geluiden
-        .map((g, i) => `<li><span>🎙️ ${i + 1} <small>${tijdLabel(g.tijd)} · ${formatOpnameDuur(g.duur)}</small></span><audio controls preload="none" data-geluid="${g.id}"></audio></li>`)
+        .map((g, i) => `<li><span>Opname ${i + 1} <small>${tijdLabel(g.tijd)} · ${formatOpnameDuur(g.duur)}</small></span><audio controls preload="none" data-geluid="${g.id}"></audio></li>`)
         .join("");
     return `<ol class="popup-geluiden">${spelers}</ol>`;
 }
@@ -488,9 +512,9 @@ function popupHtml(m) {
                 ${regel("Gemeld", m.aangemaakt ? formatDatum(m.aangemaakt) : "")}
             </dl>
             <div class="popup-knoppen">
-                <button class="btn btn-klein btn-licht" data-actie="route" data-id="${m.id}">🧭 Route</button>
-                <button class="btn btn-klein btn-licht" data-actie="bewerk" data-id="${m.id}">✏️ Bewerken</button>
-                <button class="btn btn-klein btn-gevaar" data-actie="verwijder" data-id="${m.id}">🗑️ Verwijderen</button>
+                <button class="btn btn-klein btn-licht" data-actie="route" data-id="${m.id}">Route</button>
+                <button class="btn btn-klein btn-licht" data-actie="bewerk" data-id="${m.id}">Bewerken</button>
+                <button class="btn btn-klein btn-gevaar" data-actie="verwijder" data-id="${m.id}">Verwijderen</button>
             </div>
         </div>`;
 }
@@ -661,7 +685,7 @@ lightbox.addEventListener("click", () => lightbox.close());
 map.on("popupopen", (e) => {
     e.popup.getElement()?.querySelectorAll("audio[data-geluid]").forEach(async (audio) => {
         const blob = await haalGeluid(audio.dataset.geluid).catch(() => null);
-        if (blob) audio.src = URL.createObjectURL(blob);
+        if (blob) zetGeluidBron(audio, URL.createObjectURL(blob));
         else audio.outerHTML = '<small class="opname-weg">Niet gevonden in deze browser</small>';
     });
 });
@@ -1080,9 +1104,9 @@ map.on("click", (e) => {
     const inhoud = document.createElement("div");
     inhoud.className = "popup-knoppen-stapel";
     inhoud.innerHTML = `
-        <button class="btn btn-primary btn-klein" type="button" data-kies="melden">📍 Obstakel hier melden</button>
-        <button class="btn btn-licht btn-klein" type="button" data-kies="route">🧭 Route hierheen</button>
-        ${actieveRoute ? '<button class="btn btn-licht btn-klein" type="button" data-kies="stop">➕ Als tussenstop</button>' : ""}`;
+        <button class="btn btn-primary btn-klein" type="button" data-kies="melden">Obstakel hier melden</button>
+        <button class="btn btn-licht btn-klein" type="button" data-kies="route">Route hierheen</button>
+        ${actieveRoute ? '<button class="btn btn-licht btn-klein" type="button" data-kies="stop">Als tussenstop</button>' : ""}`;
     inhoud.querySelector('[data-kies="stop"]')?.addEventListener("click", () => {
         map.closePopup();
         stopOpKaart(e.latlng);
@@ -1107,7 +1131,7 @@ const btnNieuw = document.getElementById("btn-nieuw");
 btnNieuw.addEventListener("click", () => (volgen ? openSnelMelding() : zetPlaatsModus(true)));
 
 function zetMeldKnop(hier) {
-    btnNieuw.querySelector(".fab-tekst").textContent = hier ? "Hier melden" : "Melden";
+    btnNieuw.querySelector(".fab-tekst").textContent = hier ? "Obstakel hier" : "Obstakel";
     btnNieuw.setAttribute("aria-label", hier ? "Obstakel melden op je huidige locatie" : "Obstakel melden");
 }
 document.getElementById("btn-annuleer-plaats").addEventListener("click", () => zetPlaatsModus(false));
@@ -1172,7 +1196,7 @@ function locatiePopup() {
     inhoud.innerHTML = `
         <p class="popup-type">Jouw locatie</p>
         <p class="locatie-nauwkeurig"></p>
-        <button class="btn btn-primary btn-klein" type="button">📍 Obstakel hier melden</button>`;
+        <button class="btn btn-primary btn-klein" type="button">Obstakel hier melden</button>`;
     inhoud.querySelector("button").addEventListener("click", () => openFormulier(mijnLocatie));
     return inhoud;
 }
@@ -1321,7 +1345,7 @@ function toonGevondenPlek(latlng, naam, omschrijving, grenzen = null) {
     const inhoud = document.createElement("div");
     inhoud.className = "popup-knoppen-stapel";
     inhoud.innerHTML = `<p>${escapeHtml(omschrijving)}</p>
-        <button class="btn btn-primary btn-klein" type="button">🧭 Route hierheen</button>`;
+        <button class="btn btn-primary btn-klein" type="button">Route hierheen</button>`;
     inhoud.querySelector("button").addEventListener("click", () => {
         map.closePopup();
         routeNaar(latlng, naam);
@@ -1544,6 +1568,7 @@ const routePlanKnop = routeForm.querySelector(".route-plan-knop");
 const routeVanInput = document.getElementById("route-van");
 const routeNaarInput = document.getElementById("route-naar");
 const routeResultaat = document.getElementById("route-resultaat");
+const routeTop = document.getElementById("route-top");
 const routeWaarschuwing = document.getElementById("route-waarschuwing");
 const routeStappenLijst = document.getElementById("route-stappen");
 const navStap = document.getElementById("nav-stap");
@@ -2066,6 +2091,9 @@ function routePuntMarker(latlng, html, grootte, naam, bijwerken) {
 function toonRouteInfo() {
     const r = actieveRoute;
     routeResultaat.hidden = false;
+    // Net een route gevonden: naar boven, zodat de naam en de startknop meteen in beeld zijn
+    if (routeTop.hidden) routePaneel.scrollTop = 0;
+    routeTop.hidden = false;
     toonSamenvatting(r.afstand, r.duur);
     toonRouteWaarschuwing();
     routeStappenLijst.innerHTML = r.stappen
@@ -2098,11 +2126,11 @@ function toonRouteWaarschuwing() {
             .join("");
         html += `
             <div class="route-melding route-melding-letop">
-                <strong>⚠️ ${n} ${n === 1 ? "obstakel" : "obstakels"} op je route</strong>
+                <strong>${n} ${n === 1 ? "obstakel" : "obstakels"} op je route</strong>
                 <ul>${items}</ul>
             </div>`;
     } else {
-        html += `<div class="route-melding route-melding-ok"><strong>✅ Geen obstakels op je route</strong></div>`;
+        html += `<div class="route-melding route-melding-ok"><strong>Geen obstakels op je route</strong></div>`;
     }
 
     if (routeOpties.length > 1 && !volgen) {
@@ -2124,6 +2152,7 @@ function wisRoute() {
     routeOpties = [];
     actieveRoute = null;
     routeResultaat.hidden = true;
+    routeTop.hidden = true;
 }
 
 // --- Paneel ---
@@ -2321,7 +2350,7 @@ function volgUpdate(nauwkeurigheid = 0) {
             stop.bezocht = true;
             renderStops();
             tekenRoutes();
-            toast(`Tussenstop bereikt: ${stop.punt.label} 📍`, "succes", 4000);
+            toast(`Tussenstop bereikt: ${stop.punt.label}`, "succes", 4000);
             spreek(`Je bent bij tussenstop ${stop.punt.label}.`);
         }
     });
@@ -2329,7 +2358,7 @@ function volgUpdate(nauwkeurigheid = 0) {
     // Aangekomen?
     if (mijnLocatie.distanceTo(r.coords.at(-1)) < 30 || (r.afstand - plek.positie < 25 && plek.afstand < 40)) {
         spreek("Je bent op je bestemming.");
-        toast("Je bent er! 🏁", "succes");
+        toast("Je bent op je bestemming", "succes");
         stopVolgen({ stil: true });
         openAfsluitKaart();
         return;
@@ -2476,6 +2505,9 @@ function werkOpslaanKnopBij() {
     btnRouteOpslaan.textContent = al ? "★ Opgeslagen" : "☆ Opslaan";
     btnRouteOpslaan.title = al ? `Opgeslagen als "${routeNaam(al)}" — tik om niet meer op te slaan` : "Route opslaan";
     btnRouteOpslaan.classList.toggle("opgeslagen", !!al);
+    // Naam bovenaan het routepaneel: de opgeslagen naam, anders naar de bestemming
+    const bestemming = routePunten.naar?.label || routeNaarInput.value.trim();
+    document.getElementById("route-naam").textContent = al ? routeNaam(al) : bestemming ? `Naar ${bestemming}` : "Route";
 }
 
 /** Naam van een opgeslagen route; oudere routes zonder naam heten naar hun bestemming. */
@@ -2548,7 +2580,7 @@ btnRouteOpslaan.addEventListener("click", async () => {
             toast("Opslaan mislukt: de opslag in deze browser is vol.", "fout", 8000);
             return;
         }
-        toast(`"${naam || standaard}" opgeslagen ★`, "succes", 3000);
+        toast(`"${naam || standaard}" opgeslagen`, "succes", 3000);
     }
     renderOpgeslagen();
     werkOpslaanKnopBij();
@@ -2695,8 +2727,8 @@ function renderOpdrachten() {
         .map((o, i) => {
             const tags = [
                 `<span class="tag ${o.gelukt ? `tag-${o.gelukt}` : ""}">${o.gelukt ? GELUKT_LABEL[o.gelukt] : "Nog te doen"}</span>`,
-                o.obstakel ? '<span class="tag tag-obstakel">⚠️ Obstakel</span>' : "",
-                o.geluiden?.length ? `<span class="tag">🎙️ ${o.geluiden.length}</span>` : "",
+                o.obstakel ? '<span class="tag tag-obstakel">Obstakel</span>' : "",
+                o.geluiden?.length ? `<span class="tag">${o.geluiden.length} ${o.geluiden.length === 1 ? "opname" : "opnames"}</span>` : "",
             ].join("");
             return `
             <li>
@@ -2704,7 +2736,7 @@ function renderOpdrachten() {
                     <span class="opdracht-nr">${i + 1}</span>
                     <span class="lijst-tekst">
                         <strong>${escapeHtml(o.opdracht)}</strong>
-                        ${o.locatie ? `<small>📍 ${escapeHtml(o.locatie)}</small>` : ""}
+                        ${o.locatie ? `<small>${escapeHtml(o.locatie)}</small>` : ""}
                         <span class="lijst-tags">${tags}</span>
                     </span>
                 </button>
@@ -2864,7 +2896,7 @@ function openIntroKaart() {
     introDialoog.returnValue = "";
     const tip = document.getElementById("intro-opdrachten");
     tip.hidden = opdrachten.length === 0;
-    tip.textContent = `📋 Op deze route ${opdrachten.length === 1 ? "staat 1 opdracht" : `staan ${opdrachten.length} opdrachten`}: ${opdrachten.map((o) => o.opdracht).join("; ")}.`;
+    tip.textContent = `Op deze route ${opdrachten.length === 1 ? "staat 1 opdracht" : `staan ${opdrachten.length} opdrachten`}: ${opdrachten.map((o) => o.opdracht).join("; ")}.`;
     introDialoog.showModal();
     introDialoog.querySelector(".dialoog-inhoud").scrollTop = 0;
 }
@@ -2951,8 +2983,8 @@ function renderNagesprekken() {
                     ? [afspraakTekst(n) || "Nog geen datum", n.plek].filter(Boolean).join(" · ")
                     : `Direct na de route · ${formatDatum(n.aangemaakt)}`;
             const tags = [
-                n.gehouden ? '<span class="tag tag-actief">✓ Gehouden</span>' : '<span class="tag tag-gepland">📅 Gepland</span>',
-                n.geluiden?.length ? `<span class="tag">🎙️ ${n.geluiden.length}</span>` : "",
+                n.gehouden ? '<span class="tag tag-actief">✓ Gehouden</span>' : '<span class="tag tag-gepland">Gepland</span>',
+                n.geluiden?.length ? `<span class="tag">${n.geluiden.length} ${n.geluiden.length === 1 ? "opname" : "opnames"}</span>` : "",
             ].join("");
             return `
             <li>
@@ -2960,7 +2992,7 @@ function renderNagesprekken() {
                     <span class="lijst-icoon">${n.gehouden ? "💬" : "📅"}</span>
                     <span class="lijst-tekst">
                         <strong>${escapeHtml(n.wandeling || "Nagesprek")}</strong>
-                        ${n.metWie ? `<small>👤 Met ${escapeHtml(n.metWie)}</small>` : ""}
+                        ${n.metWie ? `<small>Met ${escapeHtml(n.metWie)}</small>` : ""}
                         <small>${escapeHtml(wanneer)}</small>
                         <span class="lijst-tags">${tags}</span>
                     </span>
@@ -2984,7 +3016,7 @@ function vulNagesprekRoutes() {
     nagesprekRouteKeuze.innerHTML =
         `<option value="">— Kies een opgeslagen route —</option>` +
         routes.map((r) => `<option value="${r.id}">${escapeHtml(routeNaam(r))}</option>`).join("") +
-        `<option value="${ZELF_TYPEN}">✏️ Zelf typen</option>`;
+        `<option value="${ZELF_TYPEN}">Zelf typen</option>`;
 }
 
 /** Het tekstvak voor de naam van de wandeling is alleen zichtbaar bij "Zelf typen". */
@@ -3088,7 +3120,7 @@ nagesprekForm.addEventListener("submit", async (e) => {
     nagesprekOpname.commit();
     nagesprekDialoog.close();
     renderNagesprekken();
-    toast(nagesprek.gehouden ? "Nagesprek opgeslagen" : "Nagesprek ingepland 📅", "succes", 3000);
+    toast(nagesprek.gehouden ? "Nagesprek opgeslagen" : "Nagesprek ingepland", "succes", 3000);
 });
 
 btnNagesprekVerwijder.addEventListener("click", async () => {
@@ -3151,13 +3183,20 @@ nagesprekLijst.addEventListener("click", (e) => {
 const btnAfsluitOk = document.getElementById("btn-afsluit-ok");
 afsluitDialoog.addEventListener("change", (e) => {
     if (e.target.name !== "nagesprek") return;
-    btnAfsluitOk.textContent = e.target.value === "direct" ? "▶ Start nagesprek" : "📅 Nagesprek inplannen";
+    btnAfsluitOk.textContent = e.target.value === "direct" ? "▶ Start nagesprek" : "Nagesprek inplannen";
 });
 afsluitDialoog.addEventListener("close", () => {
     const keuze = afsluitDialoog.querySelector('input[name="nagesprek"]:checked')?.value;
     const naar = routeNaarInput.value.trim();
+    const velden = afsluitDialoog.querySelector("form").elements;
+    const ervaring = velden.ervaring.value.trim();
+    const aanvulling = velden.aanvulling.value.trim();
     btnAfsluitOk.textContent = "Afronden ✓";
-    if (afsluitDialoog.returnValue !== "klaar" || !keuze) return;
+    stopDicteren();
+    afsluitDialoog.querySelector(".dicteer-status").hidden = true;
+    // Zonder keuze voor een nagesprek, maar wel antwoorden ingevuld: toch de nagesprekkaart openen,
+    // zodat de antwoorden opgeslagen kunnen worden.
+    if (afsluitDialoog.returnValue !== "klaar" || (!keuze && !ervaring && !aanvulling)) return;
     // Is de gelopen route opgeslagen? Dan staat die alvast geselecteerd.
     const g = huidigeRouteGegevens();
     const opgeslagen = g && zoekOpgeslagen(g);
@@ -3167,7 +3206,11 @@ afsluitDialoog.addEventListener("close", () => {
         wandeling: opgeslagen
             ? routeNaam(opgeslagen)
             : `${new Date().toLocaleDateString("nl-NL", { day: "numeric", month: "short" })}${naar ? ` – naar ${naar}` : ""}`,
+        ervaring,
+        aanvulling,
     });
+    // Antwoorden van de eindkaart nog niet opgeslagen: waarschuwen als je de nagesprekkaart zomaar sluit
+    if (ervaring || aanvulling) nagesprekGewijzigd = true;
 });
 
 renderNagesprekken();
@@ -3175,3 +3218,23 @@ renderNagesprekken();
 // ---------- Start ----------
 
 render();
+
+// ---------- Scroll-hint op de panelen ----------
+
+// Laat onderin een paneel "↓ Scroll voor meer" zien zolang er nog inhoud onder de rand zit.
+document.querySelectorAll(".paneel").forEach((paneel) => {
+    const bijwerken = () => {
+        const meer = paneel.scrollHeight - paneel.scrollTop - paneel.clientHeight > 8;
+        paneel.classList.toggle("scroll-meer", meer);
+    };
+    paneel.addEventListener("scroll", bijwerken, { passive: true });
+    new ResizeObserver(bijwerken).observe(paneel);
+    // Inhoud die verandert (route gevonden, lijst bijgewerkt, onderdelen tonen/verbergen)
+    new MutationObserver(() => requestAnimationFrame(bijwerken)).observe(paneel, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["hidden", "class"],
+    });
+    bijwerken();
+});
