@@ -157,6 +157,50 @@ body {
     color: var(--grijs);
 }
 
+/* Taalkeuze NL / EN rechtsboven in de topbar */
+.taal-keuze {
+    position: relative;
+    z-index: 1;
+    align-self: flex-start;
+    margin-left: auto;
+    display: flex;
+    flex-shrink: 0;
+    padding: 3px;
+    gap: 2px;
+    background: #fff;
+    border-radius: 999px;
+    box-shadow: var(--schaduw-klein);
+}
+
+.taal-keuze button {
+    min-width: 40px;
+    min-height: 32px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--grijs);
+    font: inherit;
+    font-size: 0.8rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    cursor: pointer;
+}
+
+.taal-keuze button:hover {
+    color: var(--tekst);
+}
+
+.taal-keuze button[aria-pressed="true"] {
+    background: var(--paars);
+    color: #fff;
+}
+
+.taal-keuze button:focus-visible {
+    outline: 3px solid var(--tw-geel);
+    outline-offset: 1px;
+}
+
 /* Huisstijl-element: kleurblokken op verschillende hoogtes met oranje hellingen (1:12) */
 .helling {
     position: absolute;
@@ -297,9 +341,11 @@ body {
 
 .chip-permanent { --c: var(--midnight); }
 .chip-tijdelijk { --c: var(--gepland); }
+.chip-onbekend { --c: var(--verlopen); }
 
 .chip-permanent input:checked + span,
-.chip-tijdelijk input:checked + span {
+.chip-tijdelijk input:checked + span,
+.chip-onbekend input:checked + span {
     background: var(--c);
 }
 
@@ -821,6 +867,7 @@ textarea {
 
 .badge-permanent { background: var(--midnight); }
 .badge-tijdelijk { background: var(--gepland); }
+.badge-onbekend { background: var(--verlopen); }
 
 .popup dl {
     display: grid;
@@ -987,6 +1034,65 @@ textarea {
     font-size: 0.85rem;
     line-height: 1.4;
     color: var(--grijs);
+}
+
+/* Knopje om de uitleg te tonen: alleen op de telefoon (op grotere schermen staat de uitleg er gewoon) */
+.uitleg-knop {
+    display: none;
+    margin-top: 6px;
+    padding: 4px 10px;
+    border: 0;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.7);
+    color: var(--grijs);
+    font: inherit;
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.uitleg-knop[aria-expanded="true"] {
+    color: var(--tekst);
+}
+
+@media (max-width: 760px) {
+    .uitleg-knop {
+        display: inline-flex;
+        gap: 4px;
+    }
+
+    .dialoog-subkop:not(.open) {
+        display: none;
+    }
+}
+
+/* Toetsenbord open (telefoon): kaart in het zichtbare deel, kop compact, knoppenbalk even weg */
+.toetsenbord-open .dialoog[open] {
+    top: calc(var(--zicht-top) + 8px);
+    bottom: auto;
+    margin: 0 auto;
+    max-height: calc(var(--zicht-hoogte) - 16px);
+    border-radius: 20px;
+    animation: none;
+}
+
+.toetsenbord-open .dialoog-kop {
+    padding: 10px 16px;
+    align-items: center;
+}
+
+.toetsenbord-open .dialoog-kop h2 {
+    font-size: 1.1rem;
+}
+
+.toetsenbord-open .dialoog-subkop,
+.toetsenbord-open .uitleg-knop,
+.toetsenbord-open .dialoog-voet {
+    display: none;
+}
+
+.toetsenbord-open .dialoog-inhoud {
+    padding: 14px 16px 24px;
 }
 
 .dialoog-inhoud {
@@ -1773,6 +1879,11 @@ textarea.ongeldig,
     color: var(--grijs);
 }
 
+/* Geen obstakels en geen notitie: het blok neemt geen ruimte in */
+#route-waarschuwing:empty {
+    display: none;
+}
+
 .route-melding-ok {
     background: color-mix(in srgb, var(--actief) 12%, white);
     color: #12704b;
@@ -1831,6 +1942,28 @@ textarea.ongeldig,
     opacity: 0.9;
 }
 
+.nav-tekst {
+    flex: 1;
+    min-width: 0;
+}
+
+/* Geluid aan/uit, rechts in de aanwijzing */
+.nav-geluid {
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
+    align-self: flex-start;
+    border: 0;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.14);
+    font-size: 1.2rem;
+    cursor: pointer;
+}
+
+.nav-geluid:hover {
+    background: rgba(255, 255, 255, 0.24);
+}
+
 .route-acties {
     display: flex;
     gap: 8px;
@@ -1842,8 +1975,54 @@ textarea.ongeldig,
     color: #fff;
 }
 
-.route-acties #btn-geluid {
-    padding: 12px 16px;
+/* Knoppen tijdens het lopen: obstakel | opdracht, eindpunt bereikt | stoppen */
+.volg-knoppen {
+    display: none;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+}
+
+.volg-knoppen .btn {
+    min-height: 52px;
+    padding: 12px 8px;
+    justify-content: center;
+}
+
+.volg-knoppen .btn-start,
+.volg-knoppen .btn-gevaar-vol {
+    color: #fff;
+}
+
+.volg-modus .volg-knoppen {
+    display: grid;
+}
+
+/* Bestemming bereikt: "Eindpunt bereikt" licht op tot de onderzoeker erop tikt */
+.volg-knoppen .btn-start.aandacht {
+    animation: aandacht 1.4s ease-in-out infinite;
+}
+
+@keyframes aandacht {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(31, 157, 107, 0.6); }
+    50% { box-shadow: 0 0 0 8px rgba(31, 157, 107, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .volg-knoppen .btn-start.aandacht {
+        animation: none;
+        outline: 3px solid var(--actief);
+        outline-offset: 2px;
+    }
+}
+
+/* Tijdens het lopen alleen de aanwijzing en de knoppen: de rest leidt af */
+.volg-modus .route-kop,
+.volg-modus .route-naam,
+.volg-modus .route-samenvatting,
+.volg-modus #route-waarschuwing,
+.volg-modus .route-acties,
+.volg-modus .fab {
+    display: none !important;
 }
 
 .route-stappen {
@@ -2035,8 +2214,9 @@ textarea.ongeldig,
         top: 12px;
     }
 
+    /* De obstakelknop is tijdens het volgen weg: locatieknop helemaal naar boven */
     .volg-modus .locatie-knop {
-        top: 76px;
+        top: 12px;
     }
 
     .plaats-hint {
@@ -2129,7 +2309,8 @@ textarea.ongeldig,
     font-size: 0.68rem;
     font-weight: 700;
     color: #fff;
-    background: var(--midnight);
+    background: var(--paars);
+    border-radius: 5px; /* zelfde vierkantje als op de kaart */
 }
 
 .route-stop.bezocht .route-stip-stop {
@@ -2190,13 +2371,15 @@ textarea.ongeldig,
 }
 
 /* Tussenstop op de kaart */
+/* Tussenstop op de kaart: klein paars vierkantje met letter, in de kleur van de routelijn
+   (obstakels zijn druppelvormige pins met een nummer) */
 .route-stop-pin {
-    width: 28px;
-    height: 28px;
+    width: 26px;
+    height: 26px;
     display: grid;
     place-items: center;
-    border-radius: 50%;
-    background: var(--midnight);
+    border-radius: 7px;
+    background: var(--paars);
     border: 3px solid #fff;
     box-shadow: var(--schaduw-klein);
     color: #fff;
