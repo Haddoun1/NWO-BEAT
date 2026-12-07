@@ -18,7 +18,7 @@ const IMPACT = {
     5: { emoji: "😫", kleur: "#a3122f" },
 };
 const IMPACT_UITLEG = { 1: "Een beetje lastig", 5: "Dit lukt me helemaal niet" };
-const DUUR_LABEL = { permanent: "Permanent", tijdelijk: "Tijdelijk" };
+const DUUR_LABEL = { permanent: "Permanent", tijdelijk: "Tijdelijk", onbekend: "Onbekend" };
 const impactVan = (m) => IMPACT[m.impact] || IMPACT[3];
 
 // Foto's worden verkleind zodat ze in de browseropslag passen (~5 MB totaal)
@@ -111,6 +111,42 @@ bevestigDialoog.addEventListener("click", (e) => {
     if (e.target === bevestigDialoog) bevestigDialoog.close("annuleer");
 });
 
+// ---------- Kaarten (dialogen) op de telefoon ----------
+
+// Uitlegtekst onder de titel: op de telefoon ingeklapt achter een knopje "Uitleg", zodat er meer ruimte is
+document.querySelectorAll(".dialoog-subkop").forEach((uitleg, i) => {
+    uitleg.id ||= `uitleg-${i}`;
+    const knop = document.createElement("button");
+    knop.type = "button";
+    knop.className = "uitleg-knop";
+    knop.setAttribute("aria-expanded", "false");
+    knop.setAttribute("aria-controls", uitleg.id);
+    knop.innerHTML = '<span aria-hidden="true">ⓘ</span> <span>Uitleg</span>';
+    knop.addEventListener("click", () => {
+        const open = knop.getAttribute("aria-expanded") !== "true";
+        knop.setAttribute("aria-expanded", open);
+        uitleg.classList.toggle("open", open);
+    });
+    uitleg.before(knop);
+});
+
+// Toetsenbord open? Dan is alleen het bovenste deel van het scherm zichtbaar (visualViewport).
+// We geven de kaart precies die hoogte, zodat je kunt blijven scrollen naar het volgende veld.
+if (window.visualViewport) {
+    const pasAanToetsenbord = () => {
+        const vv = visualViewport;
+        // Ingezoomd met twee vingers maakt het zichtbare deel ook kleiner: dat telt niet als toetsenbord
+        const open = innerHeight - vv.height > 120 && Math.abs(vv.scale - 1) < 0.05;
+        const root = document.documentElement;
+        root.classList.toggle("toetsenbord-open", open);
+        root.style.setProperty("--zicht-hoogte", `${vv.height}px`);
+        root.style.setProperty("--zicht-top", `${vv.offsetTop}px`);
+    };
+    visualViewport.addEventListener("resize", pasAanToetsenbord);
+    visualViewport.addEventListener("scroll", pasAanToetsenbord);
+    pasAanToetsenbord();
+}
+
 // ---------- Kaart ----------
 
 const map = L.map("map", {
@@ -198,7 +234,7 @@ function escapeHtml(tekst = "") {
 
 function formatDatum(iso) {
     if (!iso) return "onbekend";
-    return new Date(iso).toLocaleString("nl-NL", { dateStyle: "medium", timeStyle: "short" });
+    return new Date(iso).toLocaleString(taalLocale(), { dateStyle: "medium", timeStyle: "short" });
 }
 
 // ---------- Opname: foto (eigen camera) en geluidsopnames per plek ----------
@@ -216,15 +252,15 @@ function opnameGegevens(data) {
 /** Korte tekst, bijv. "Foto nr. 12 · 2 geluidsopnames". */
 function opnameTekst(m) {
     const delen = [];
-    if (m.fotoGemaakt || m.fotoNr) delen.push(m.fotoNr ? `Foto nr. ${m.fotoNr}` : "Foto gemaakt");
+    if (m.fotoGemaakt || m.fotoNr) delen.push(m.fotoNr ? t("Foto nr. {nr}", { nr: m.fotoNr }) : t("Foto gemaakt"));
     const n = m.geluiden?.length || 0;
-    if (n) delen.push(`${n} ${n === 1 ? "geluidsopname" : "geluidsopnames"}`);
-    else if (m.geluid || m.geluidTijd) delen.push(m.geluidTijd ? `Geluid om ${m.geluidTijd}` : "Geluid opgenomen"); // oude meldingen
+    if (n) delen.push(t(n === 1 ? "{n} geluidsopname" : "{n} geluidsopnames", { n }));
+    else if (m.geluid || m.geluidTijd) delen.push(m.geluidTijd ? t("Geluid om {tijd}", { tijd: m.geluidTijd }) : t("Geluid opgenomen")); // oude meldingen
     return delen.join(" · ");
 }
 
 const formatOpnameDuur = (sec) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
-const tijdLabel = (iso) => new Date(iso).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" });
+const tijdLabel = (iso) => new Date(iso).toLocaleTimeString(taalLocale(), { hour: "2-digit", minute: "2-digit" });
 
 // Geluid staat in IndexedDB: localStorage is te klein (en kan alleen tekst bewaren).
 // Een melding/opdracht bewaart alleen { id, tijd, duur } per opname.
@@ -318,7 +354,7 @@ function maakOpnameBlok(blok) {
         knop.setAttribute("aria-pressed", bezig);
         knop.disabled = !!recorder && !bezig; // even bezig met bewaren
         knopTekst.textContent = bezig
-            ? `Stop opname · ${formatOpnameDuur(Math.floor((Date.now() - begin) / 1000))}`
+            ? t("Stop opname · {duur}", { duur: formatOpnameDuur(Math.floor((Date.now() - begin) / 1000)) })
             : opnames.length ? "Nieuwe opname" : "Start opname";
     }
 
@@ -329,9 +365,9 @@ function maakOpnameBlok(blok) {
             .map(
                 (o, i) => `
                 <li data-id="${o.id}">
-                    <span class="opname-label">Opname ${i + 1} <small>${tijdLabel(o.tijd)} · ${formatOpnameDuur(o.duur)}</small></span>
+                    <span class="opname-label">${t("Opname {n}", { n: i + 1 })} <small>${tijdLabel(o.tijd)} · ${formatOpnameDuur(o.duur)}</small></span>
                     <audio controls preload="metadata"></audio>
-                    <button type="button" class="opname-wis" data-wis="${o.id}" aria-label="Opname ${i + 1} verwijderen" title="Verwijderen">🗑️</button>
+                    <button type="button" class="opname-wis" data-wis="${o.id}" aria-label="${t("Opname {n} verwijderen", { n: i + 1 })}" title="Verwijderen">🗑️</button>
                 </li>`
             )
             .join("");
@@ -470,7 +506,7 @@ function maakOpnameBlok(blok) {
 function geluidenHtml(m) {
     if (!m.geluiden?.length) return "";
     const spelers = m.geluiden
-        .map((g, i) => `<li><span>Opname ${i + 1} <small>${tijdLabel(g.tijd)} · ${formatOpnameDuur(g.duur)}</small></span><audio controls preload="none" data-geluid="${g.id}"></audio></li>`)
+        .map((g, i) => `<li><span>${t("Opname {n}", { n: i + 1 })} <small>${tijdLabel(g.tijd)} · ${formatOpnameDuur(g.duur)}</small></span><audio controls preload="none" data-geluid="${g.id}"></audio></li>`)
         .join("");
     return `<ol class="popup-geluiden">${spelers}</ol>`;
 }
@@ -494,7 +530,7 @@ function popupHtml(m) {
             <div class="popup-kop" style="--kleur:${impact.kleur}">
                 <span class="popup-icoon">${impact.emoji}</span>
                 <div>
-                    <p class="popup-type">Obstakel nr. ${escapeHtml(m.nr ?? "?")}</p>
+                    <p class="popup-type">${escapeHtml(t("Obstakel nr. {nr}", { nr: m.nr ?? "?" }))}</p>
                     <h3>${escapeHtml(m.wat)}</h3>
                 </div>
             </div>
@@ -522,7 +558,7 @@ function popupHtml(m) {
 function fotosHtml(m) {
     if (!m.fotos?.length) return "";
     const fotos = m.fotos
-        .map((src, i) => `<img src="${src}" alt="Foto ${i + 1}" data-foto="${m.id}" data-index="${i}">`)
+        .map((src, i) => `<img src="${src}" alt="${t("Foto {n}", { n: i + 1 })}" data-foto="${m.id}" data-index="${i}">`)
         .join("");
     return `<div class="popup-fotos">${fotos}</div>`;
 }
@@ -550,7 +586,7 @@ function verkleinFoto(bestand) {
         };
         img.onerror = () => {
             URL.revokeObjectURL(url);
-            reject(new Error(`Kan "${bestand.name}" niet lezen als afbeelding.`));
+            reject(new Error(t('Kan "{naam}" niet lezen als afbeelding.', { naam: bestand.name })));
         };
         img.src = url;
     });
@@ -568,7 +604,7 @@ function renderFotoPreview() {
         .map(
             (src, i) => `
             <div class="foto-thumb">
-                <img src="${src}" alt="Foto ${i + 1}">
+                <img src="${src}" alt="${t("Foto {n}", { n: i + 1 })}">
                 <button type="button" class="foto-verwijder" data-index="${i}" aria-label="Foto verwijderen">✕</button>
             </div>`
         )
@@ -582,7 +618,7 @@ async function voegBestandenToe(input) {
     input.value = "";
     const ruimte = MAX_FOTOS - huidigeFotos.length;
     if (bestanden.length > ruimte) {
-        toast(`Je kunt maximaal ${MAX_FOTOS} foto's toevoegen. Alleen de eerste ${ruimte} zijn gebruikt.`, "info");
+        toast(t("Je kunt maximaal {max} foto's toevoegen. Alleen de eerste {n} zijn gebruikt.", { max: MAX_FOTOS, n: ruimte }), "info");
     }
     for (const bestand of bestanden.slice(0, ruimte)) {
         try {
@@ -709,11 +745,12 @@ map.on("popupclose", () => document.body.classList.remove("popup-open"));
 // ---------- Filters ----------
 
 // Impact-keuze (1 t/m 5) in het formulier
+const impactLabel = (n) => `Impact ${n}${IMPACT_UITLEG[n] ? `: ${t(IMPACT_UITLEG[n])}` : ""}`;
 document.getElementById("impact-keuze").innerHTML = Object.entries(IMPACT)
     .map(
         ([n, i]) => `
         <label class="impact-optie" style="--e:${i.kleur}">
-            <input type="radio" name="impact" value="${n}" aria-label="Impact ${n}${IMPACT_UITLEG[n] ? `: ${IMPACT_UITLEG[n]}` : ""}">
+            <input type="radio" name="impact" value="${n}" aria-label="${impactLabel(n)}">
             <span><span class="impact-emoji">${i.emoji}</span><b>${n}</b></span>
         </label>`
     )
@@ -735,11 +772,11 @@ function render() {
 
     const duren = actieveDuren();
     const zichtbaar = meldingen
-        .filter((m) => !m.duur || duren.includes(m.duur))
+        .filter((m) => duren.includes(m.duur || "onbekend")) // niets gekozen telt als onbekend
         .sort((a, b) => (Number(a.nr) || 0) - (Number(b.nr) || 0));
 
     for (const m of zichtbaar) {
-        const marker = L.marker([m.lat, m.lng], { icon: maakIcoon(m), title: `Obstakel ${m.nr}: ${m.wat}` })
+        const marker = L.marker([m.lat, m.lng], { icon: maakIcoon(m), title: t("Obstakel {nr}: {wat}", { nr: m.nr, wat: m.wat }) })
             .bindPopup(popupHtml(m), { maxWidth: 300 })
             .addTo(meldingLaag);
         markers.set(m.id, marker);
@@ -763,7 +800,7 @@ let gekozenAdres = null; // adres bij gekozenLocatie, zodra het gevonden is
 async function adresBij(punt) {
     try {
         const url = `https://nominatim.openstreetmap.org/reverse?format=json&zoom=18&lat=${punt.lat}&lon=${punt.lng}`;
-        const antwoord = await fetchMetTimeout(url, 6_000, { headers: { "Accept-Language": "nl" } });
+        const antwoord = await fetchMetTimeout(url, 6_000, { headers: { "Accept-Language": taal } });
         const { address: a = {} } = await antwoord.json();
         const weg = a.road || a.pedestrian || a.cycleway || a.footway || a.path || a.square;
         const plaats = a.city || a.town || a.village || a.municipality;
@@ -995,7 +1032,7 @@ function startDicteren(knop) {
 
     const r = new Spraakherkenning();
     herkenning = r;
-    r.lang = "nl-NL";
+    r.lang = spraakTaal();
     r.continuous = !isTitel; // titel: één zin, omschrijving: blijft luisteren
     r.interimResults = true;
 
@@ -1035,7 +1072,7 @@ function startDicteren(knop) {
             "language-not-supported": "Nederlands wordt niet ondersteund door de spraakdienst van deze browser.",
         };
         foutGetoond = true;
-        toonDicteerStatus(teksten[e.error] || `Inspreken mislukt (${e.error}).`, true);
+        toonDicteerStatus(teksten[e.error] || t("Inspreken mislukt ({fout}).", { fout: e.error }), true);
     };
 
     r.onend = () => {
@@ -1114,7 +1151,7 @@ map.on("click", (e) => {
     inhoud.querySelector('[data-kies="melden"]').addEventListener("click", () => openFormulier(e.latlng));
     inhoud.querySelector('[data-kies="route"]').addEventListener("click", () => {
         map.closePopup();
-        routeNaar(e.latlng, "Gekozen punt op de kaart");
+        routeNaar(e.latlng, t("Gekozen punt op de kaart"));
     });
     L.popup().setLatLng(e.latlng).setContent(inhoud).openOn(map);
 });
@@ -1157,13 +1194,13 @@ document.addEventListener(
 
         if (knop.dataset.actie === "route") {
             map.closePopup();
-            routeNaar(L.latLng(melding.lat, melding.lng), `Obstakel ${melding.nr}`);
+            routeNaar(L.latLng(melding.lat, melding.lng), t("Obstakel {nr}", { nr: melding.nr }));
         } else if (knop.dataset.actie === "bewerk") {
             openFormulier(L.latLng(melding.lat, melding.lng), melding);
         } else if (knop.dataset.actie === "verwijder") {
             bevestig({
                 titel: "Obstakel verwijderen?",
-                tekst: `Obstakel ${melding.nr} ("${melding.wat}") wordt definitief verwijderd. Dit kun je niet ongedaan maken.`,
+                tekst: t('Obstakel {nr} ("{wat}") wordt definitief verwijderd. Dit kun je niet ongedaan maken.', { nr: melding.nr, wat: melding.wat }),
                 okTekst: "Ja, verwijderen",
                 icoon: "🗑️",
                 gevaar: true,
@@ -1227,7 +1264,7 @@ function locatieGevonden(pos) {
     }
 
     const tekst = locatieMarker.getPopup().getContent().querySelector(".locatie-nauwkeurig");
-    tekst.textContent = `Nauwkeurig tot ± ${Math.round(accuracy)} m`;
+    tekst.textContent = t("Nauwkeurig tot ± {m} m", { m: Math.round(accuracy) });
 
     btnLocatie.classList.remove("zoeken");
     btnLocatie.classList.add("actief");
@@ -1238,14 +1275,16 @@ function locatieGevonden(pos) {
     }
 
     locatieWachtenden.splice(0).forEach((w) => w.resolve(mijnLocatie));
-    if (volgen) volgUpdate(accuracy);
+    if (volgen) volgUpdate();
 }
 
 function locatieFout(err) {
     btnLocatie.classList.remove("zoeken");
+    // 1 = geen toestemming, 2 = locatie staat uit op het toestel: in beide gevallen moet het via de instellingen
+    const geenToegang = "Geef via de instellingen van je toestel de browser die je gebruikt toegang tot je locatie.";
     const foutTeksten = {
-        1: "Je hebt geen toestemming gegeven om je locatie te gebruiken. Sta dit toe in je browser (icoon links in de adresbalk) en probeer opnieuw.",
-        2: "Je locatie kon niet bepaald worden. Staat locatie/GPS aan op je apparaat?",
+        1: geenToegang,
+        2: geenToegang,
         3: "Het duurde te lang om je locatie te bepalen. Probeer het nog eens.",
     };
     // Bij weigeren of als er nog nooit een locatie was: stoppen en melden
@@ -1310,7 +1349,7 @@ async function zoekPlek(zoekterm) {
     // Alleen in Nederland zoeken; plekken in het huidige kaartbeeld krijgen voorrang
     const b = map.getBounds();
     const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=nl&viewbox=${b.getWest()},${b.getNorth()},${b.getEast()},${b.getSouth()}&q=${encodeURIComponent(zoekterm)}`;
-    const antwoord = await fetchMetTimeout(url, 10_000, { headers: { "Accept-Language": "nl" } });
+    const antwoord = await fetchMetTimeout(url, 10_000, { headers: { "Accept-Language": taal } });
     const resultaten = await antwoord.json();
     const plek = resultaten[0] || null;
     if (plek) plekCache.set(sleutel, plek);
@@ -1325,7 +1364,7 @@ document.getElementById("zoek-form").addEventListener("submit", async (e) => {
     try {
         const plek = await zoekPlek(zoekterm);
         if (!plek) {
-            toast(`Geen plek in Nederland gevonden voor "${zoekterm}". Probeer een andere schrijfwijze.`, "info");
+            toast(t('Geen plek in Nederland gevonden voor "{term}". Probeer een andere schrijfwijze.', { term: zoekterm }), "info");
             return;
         }
         const { lat, lon, boundingbox, display_name } = plek;
@@ -1371,7 +1410,7 @@ let suggestieVeld = null;
 function beschrijfPlek(f) {
     const p = f.properties;
     const straat = p.street ? [p.street, p.housenumber].filter(Boolean).join(" ") : "";
-    const titel = p.name || straat || p.city || "Onbekende plek";
+    const titel = p.name || straat || p.city || t("Onbekende plek");
     const details = [p.name ? straat : "", p.postcode, p.district, p.city]
         .filter((d) => d && d !== titel)
         .filter((d, i, lijst) => lijst.indexOf(d) === i)
@@ -1581,6 +1620,8 @@ const routePunten = { van: null, naar: null };
 // Tussenstops in volgorde: { rij, input, punt: { latlng, label } | null, bezocht }
 let routeStops = [];
 const MAX_STOPS = 8;
+// Tussenstops krijgen letters (A, B, C…), zodat ze niet lijken op de genummerde obstakels
+const stopLetter = (i) => String.fromCharCode(65 + i);
 const routeStopsEl = document.getElementById("route-stops");
 const btnStopToevoegen = document.getElementById("btn-stop-toevoegen");
 let routeOpties = []; // berekende routes, beste eerst
@@ -1593,7 +1634,6 @@ let volgKaartMee = true;
 let geluidAan = true;
 let huidigeStap = -1;
 let nuGezegd = false;
-let laatsteHerberekening = 0;
 let schermSlot = null;
 const gewaarschuwd = new Set();
 
@@ -1611,43 +1651,58 @@ const RICHTINGEN = {
 };
 const RANGTELWOORDEN = ["", "eerste", "tweede", "derde", "vierde", "vijfde", "zesde", "zevende", "achtste"];
 
-/** Zet een OSRM-stap om in een Nederlandse aanwijzing met pijl. */
+/** "tweede" / "second" (en voor hogere nummers "9e" / "9th"). */
+function rangtelwoord(n) {
+    if (taal === "en") return RANGTELWOORDEN_EN[n] || `${n}th`;
+    return RANGTELWOORDEN[n] || `${n}e`;
+}
+
+/** Zet een OSRM-stap om in een aanwijzing met pijl (in de gekozen taal). */
 function instructie(stap) {
     const { type, modifier = "straight", exit } = stap.maneuver;
     const weg = stap.name || stap.ref || "";
-    const naar = weg ? ` naar ${weg}` : "";
-    const [actie, pijl] = RICHTINGEN[modifier] || RICHTINGEN.straight;
+    const naar = weg ? ` ${t("naar {weg}", { weg })}` : "";
+    const [actieNl, pijl] = RICHTINGEN[modifier] || RICHTINGEN.straight;
+    const actie = t(actieNl);
     const links = modifier.includes("left");
 
     switch (type) {
         case "depart":
-            return { tekst: weg ? `Vertrek via ${weg}` : "Vertrek", pijl: "●" };
+            return { tekst: weg ? t("Vertrek via {weg}", { weg }) : t("Vertrek"), pijl: "●" };
         case "arrive":
-            return { tekst: "Je bent op je bestemming", pijl: "🏁" };
+            return { tekst: t("Je bent op je bestemming"), pijl: "🏁" };
         case "roundabout":
         case "rotary":
             return {
-                tekst: exit ? `Neem op de rotonde de ${RANGTELWOORDEN[exit] || exit + "e"} afslag${naar}` : `Ga de rotonde op${naar}`,
+                tekst: exit
+                    ? t("Neem op de rotonde de {nr} afslag{naar}", { nr: rangtelwoord(exit), naar })
+                    : t("Ga de rotonde op{naar}", { naar }),
                 pijl: "⟳",
             };
         case "roundabout turn":
-            return { tekst: `${actie} op de rotonde${naar}`, pijl };
+            return { tekst: t("{actie} op de rotonde{naar}", { actie, naar }), pijl };
         case "exit roundabout":
         case "exit rotary":
-            return { tekst: `Verlaat de rotonde${naar}`, pijl };
+            return { tekst: t("Verlaat de rotonde{naar}", { naar }), pijl };
         case "on ramp":
-            return { tekst: `Neem de oprit${naar}`, pijl };
+            return { tekst: t("Neem de oprit{naar}", { naar }), pijl };
         case "off ramp":
-            return { tekst: `Neem de afrit${naar}`, pijl };
+            return { tekst: t("Neem de afrit{naar}", { naar }), pijl };
         case "fork":
-            return { tekst: `Houd ${links ? "links" : "rechts"} aan bij de splitsing${naar}`, pijl: links ? "↖" : "↗" };
+            return {
+                tekst: t(links ? "Houd links aan bij de splitsing{naar}" : "Houd rechts aan bij de splitsing{naar}", { naar }),
+                pijl: links ? "↖" : "↗",
+            };
         case "end of road":
-            return { tekst: `Sla aan het einde van de weg ${links ? "linksaf" : "rechtsaf"}${naar}`, pijl: links ? "←" : "→" };
+            return {
+                tekst: t(links ? "Sla aan het einde van de weg linksaf{naar}" : "Sla aan het einde van de weg rechtsaf{naar}", { naar }),
+                pijl: links ? "←" : "→",
+            };
         case "merge":
-            return { tekst: `Voeg in${naar}`, pijl };
+            return { tekst: t("Voeg in{naar}", { naar }), pijl };
         case "new name":
         case "continue":
-            if (modifier === "straight") return { tekst: weg ? `Ga verder op ${weg}` : "Ga rechtdoor", pijl };
+            if (modifier === "straight") return { tekst: weg ? t("Ga verder op {weg}", { weg }) : t("Ga rechtdoor"), pijl };
             return { tekst: `${actie}${naar}`, pijl };
         default:
             return { tekst: `${actie}${naar}`, pijl };
@@ -1656,26 +1711,27 @@ function instructie(stap) {
 
 function formatAfstand(meter) {
     if (meter < 1000) return `${Math.max(10, Math.round(meter / 10) * 10)} m`;
-    return `${(meter / 1000).toLocaleString("nl-NL", { maximumFractionDigits: meter < 10_000 ? 1 : 0 })} km`;
+    return `${(meter / 1000).toLocaleString(taalLocale(), { maximumFractionDigits: meter < 10_000 ? 1 : 0 })} km`;
 }
 
 function spreekAfstand(meter) {
-    if (meter < 1000) return `${Math.max(10, Math.round(meter / 10) * 10)} meter`;
-    return `${(meter / 1000).toLocaleString("nl-NL", { maximumFractionDigits: 1 })} kilometer`;
+    if (meter < 1000) return t("{n} meter", { n: Math.max(10, Math.round(meter / 10) * 10) });
+    return t("{n} kilometer", { n: (meter / 1000).toLocaleString(taalLocale(), { maximumFractionDigits: 1 }) });
 }
 
 function formatDuur(seconden) {
     const minuten = Math.max(1, Math.round(seconden / 60));
     if (minuten < 60) return `${minuten} min`;
-    return `${Math.floor(minuten / 60)} u ${minuten % 60} min`;
+    return t("{u} u {m} min", { u: Math.floor(minuten / 60), m: minuten % 60 });
 }
 
 function toonSamenvatting(afstand, duur) {
     document.getElementById("route-tijd").textContent = formatDuur(duur);
     document.getElementById("route-afstand").textContent = formatAfstand(afstand);
     const aankomst = new Date(Date.now() + duur * 1000);
-    document.getElementById("route-aankomst").textContent =
-        `aankomst ${aankomst.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}`;
+    document.getElementById("route-aankomst").textContent = t("aankomst {tijd}", {
+        tijd: aankomst.toLocaleTimeString(taalLocale(), { hour: "2-digit", minute: "2-digit" }),
+    });
 }
 
 // --- Rekenen met routes ---
@@ -1702,7 +1758,10 @@ function verrijkRoute(r, stopLegs = new Map()) {
             const verschil = Math.abs(((na - voor + 540) % 360) - 180);
             if (verschil > 150) {
                 stappen.push({
-                    tekst: "Keer om",
+                    // getter: volgt de gekozen taal, ook na het wisselen
+                    get tekst() {
+                        return t("Keer om");
+                    },
                     pijl: "↶",
                     afstand: 0,
                     positie,
@@ -1713,8 +1772,11 @@ function verrijkRoute(r, stopLegs = new Map()) {
         for (const s of leg.steps) {
             if (s.maneuver.type === "arrive" && stopLegs.has(li)) {
                 stopPosities.push(positie);
+                const naam = stopLegs.get(li);
                 stappen.push({
-                    tekst: `Tussenstop: ${stopLegs.get(li)}`,
+                    get tekst() {
+                        return t("Tussenstop: {naam}", { naam });
+                    },
                     pijl: "📍",
                     afstand: 0,
                     positie,
@@ -1725,7 +1787,10 @@ function verrijkRoute(r, stopLegs = new Map()) {
                 (s.maneuver.type === "arrive" && li < r.legs.length - 1) || (s.maneuver.type === "depart" && li > 0);
             if (!tussenpunt) {
                 stappen.push({
-                    ...instructie(s),
+                    get tekst() {
+                        return instructie(s).tekst;
+                    },
+                    pijl: instructie(s).pijl,
                     afstand: s.distance,
                     positie,
                     locatie: L.latLng(s.maneuver.location[1], s.maneuver.location[0]),
@@ -1815,7 +1880,7 @@ async function bepaalPunt(veld, input) {
     const plek = await zoekPlek(tekst);
     if (!plek) {
         input.focus();
-        throw gebruikersFout(`Geen plek in Nederland gevonden voor "${tekst}". Probeer een andere schrijfwijze.`);
+        throw gebruikersFout(t('Geen plek in Nederland gevonden voor "{term}". Probeer een andere schrijfwijze.', { term: tekst }));
     }
     const latlng = L.latLng(plek.lat, plek.lon);
     routePunten[veld] = { latlng, label: tekst };
@@ -1830,7 +1895,7 @@ async function bepaalStop(stop) {
     const plek = await zoekPlek(tekst);
     if (!plek) {
         stop.input.focus();
-        throw gebruikersFout(`Geen plek in Nederland gevonden voor tussenstop "${tekst}". Probeer een andere schrijfwijze.`);
+        throw gebruikersFout(t('Geen plek in Nederland gevonden voor tussenstop "{term}". Probeer een andere schrijfwijze.', { term: tekst }));
     }
     stop.punt = { latlng: L.latLng(plek.lat, plek.lon), label: tekst };
     return stop.punt.latlng;
@@ -1841,10 +1906,10 @@ async function bepaalStop(stop) {
 function renderStops() {
     routeStopsEl.replaceChildren(...routeStops.map((s) => s.rij));
     routeStops.forEach((s, i) => {
-        s.rij.querySelector(".route-stip").textContent = s.bezocht ? "✓" : i + 1;
+        s.rij.querySelector(".route-stip").textContent = s.bezocht ? "✓" : stopLetter(i);
         s.rij.classList.toggle("bezocht", s.bezocht);
-        s.input.setAttribute("aria-label", `Tussenstop ${i + 1}`);
-        s.rij.querySelector(".route-stop-wis").setAttribute("aria-label", `Tussenstop ${i + 1} verwijderen`);
+        s.input.setAttribute("aria-label", t("Tussenstop {n}", { n: stopLetter(i) }));
+        s.rij.querySelector(".route-stop-wis").setAttribute("aria-label", t("Tussenstop {n} verwijderen", { n: stopLetter(i) }));
     });
     btnStopToevoegen.hidden = routeStops.length >= MAX_STOPS;
 }
@@ -1852,7 +1917,7 @@ function renderStops() {
 function voegStopToe(punt = null, { focus = true, vooraan = false } = {}) {
     // Vooraan = het startpunt dat bij "Route volgen" een tussenstop wordt; dat mag altijd.
     if (!vooraan && routeStops.length >= MAX_STOPS) {
-        toast(`Je kunt maximaal ${MAX_STOPS} tussenstops toevoegen.`, "info");
+        toast(t("Je kunt maximaal {n} tussenstops toevoegen.", { n: MAX_STOPS }), "info");
         return null;
     }
     const rij = document.createElement("div");
@@ -1912,10 +1977,10 @@ koppelSuggesties(routeNaarInput, (r) => {
 /** Punt op de kaart als tussenstop toevoegen (vanuit de kaart-popup). */
 async function stopOpKaart(latlng) {
     if (routeStops.length >= MAX_STOPS) {
-        toast(`Je kunt maximaal ${MAX_STOPS} tussenstops toevoegen.`, "info");
+        toast(t("Je kunt maximaal {n} tussenstops toevoegen.", { n: MAX_STOPS }), "info");
         return;
     }
-    const naam = (await wegnaamBij(latlng)) || "Punt op de kaart";
+    const naam = (await wegnaamBij(latlng)) || t("Punt op de kaart");
     if (!voegStopToe({ latlng, label: naam }, { focus: false })) return;
     planRoute({ stil: true, vanaf: volgen ? mijnLocatie : null });
 }
@@ -2046,10 +2111,11 @@ function tekenRoutes() {
     });
 
     (r.stops || []).forEach((stop) => {
-        const nr = routeStops.indexOf(stop) + 1;
-        if (!nr) return;
-        const html = `<div class="route-stop-pin${stop.bezocht ? " bezocht" : ""}">${stop.bezocht ? "✓" : nr}</div>`;
-        routePuntMarker(stop.punt.latlng, html, 28, `Tussenstop ${nr}: ${stop.punt.label}`, (latlng, label) => {
+        const index = routeStops.indexOf(stop);
+        if (index < 0) return;
+        const letter = stopLetter(index);
+        const html = `<div class="route-stop-pin${stop.bezocht ? " bezocht" : ""}">${stop.bezocht ? "✓" : letter}</div>`;
+        routePuntMarker(stop.punt.latlng, html, 26, t("Tussenstop {n}: {naam}", { n: letter, naam: stop.punt.label }), (latlng, label) => {
             stop.punt = { latlng, label };
             stop.input.value = label;
             stop.bezocht = false;
@@ -2080,7 +2146,7 @@ function routePuntMarker(latlng, html, grootte, naam, bijwerken) {
         routePuntSlepen = false;
         const nieuw = marker.getLatLng();
         marker.getElement()?.classList.add("bezig");
-        const label = (await wegnaamBij(nieuw)) || "Punt op de kaart";
+        const label = (await wegnaamBij(nieuw)) || t("Punt op de kaart");
         bijwerken(nieuw, label);
         werkOpslaanKnopBij();
         planRoute({ stil: true, vanaf: volgen ? mijnLocatie : null });
@@ -2120,17 +2186,15 @@ function toonRouteWaarschuwing() {
                 const m = b.melding;
                 return `<li><button type="button" data-blokkade="${m.id}">
                     <span>${impactVan(m).emoji}</span>
-                    <span><b>${escapeHtml(m.wat)}</b><small>Obstakel ${escapeHtml(m.nr ?? "?")} · impact ${m.impact}/5</small></span>
+                    <span><b>${escapeHtml(m.wat)}</b><small>${escapeHtml(t("Obstakel {nr} · impact {impact}/5", { nr: m.nr ?? "?", impact: m.impact }))}</small></span>
                 </button></li>`;
             })
             .join("");
         html += `
             <div class="route-melding route-melding-letop">
-                <strong>${n} ${n === 1 ? "obstakel" : "obstakels"} op je route</strong>
+                <strong>${t(n === 1 ? "{n} obstakel op je route" : "{n} obstakels op je route", { n })}</strong>
                 <ul>${items}</ul>
             </div>`;
-    } else {
-        html += `<div class="route-melding route-melding-ok"><strong>Geen obstakels op je route</strong></div>`;
     }
 
     if (routeOpties.length > 1 && !volgen) {
@@ -2210,8 +2274,8 @@ document.getElementById("btn-route-wissel").addEventListener("click", () => {
             toast("Vul eerst een vertrekpunt in, of zet je locatie aan.", "info");
             return;
         }
-        van = { latlng: mijnLocatie, label: "Mijn locatie" };
-        vanTekst = "Mijn locatie";
+        van = { latlng: mijnLocatie, label: t("Mijn locatie") };
+        vanTekst = t("Mijn locatie");
     }
     const naarTekst = routeNaarInput.value.trim();
     routePunten.van = routePunten.naar && routePunten.naar.label === naarTekst ? routePunten.naar : null;
@@ -2245,8 +2309,8 @@ routeWaarschuwing.addEventListener("click", (e) => {
 function spreek(tekst) {
     if (!geluidAan || !("speechSynthesis" in window)) return;
     const uiting = new SpeechSynthesisUtterance(tekst);
-    uiting.lang = "nl-NL";
-    const stem = speechSynthesis.getVoices().find((v) => v.lang?.toLowerCase().startsWith("nl"));
+    uiting.lang = spraakTaal();
+    const stem = speechSynthesis.getVoices().find((v) => v.lang?.toLowerCase().startsWith(taal));
     if (stem) uiting.voice = stem;
     speechSynthesis.speak(uiting);
 }
@@ -2300,6 +2364,9 @@ async function startVolgen() {
     volgen = true;
     volgKaartMee = true;
     huidigeStap = -1;
+    verVanRoute = false;
+    aangekomen = false;
+    document.getElementById("btn-eindpunt").classList.remove("aandacht");
     gewaarschuwd.clear();
     routeStops.forEach((s) => (s.bezocht = false));
     renderStops();
@@ -2335,7 +2402,12 @@ function stopVolgen({ stil = false } = {}) {
 }
 
 /** Wordt bij elke nieuwe locatie aangeroepen terwijl je een route volgt. */
-function volgUpdate(nauwkeurigheid = 0) {
+const VER_VAN_ROUTE = 100; // meter: vanaf hier een melding "ver van de route"
+const TERUG_OP_ROUTE = 40; // meter: weer zo dichtbij = terug op de route
+let verVanRoute = false;
+let aangekomen = false; // bestemming al gemeld (één keer per wandeling)
+
+function volgUpdate() {
     if (!volgen || !actieveRoute || !mijnLocatie) return;
     const r = actieveRoute;
     const plek = puntOpRoute(mijnLocatie, r);
@@ -2350,28 +2422,30 @@ function volgUpdate(nauwkeurigheid = 0) {
             stop.bezocht = true;
             renderStops();
             tekenRoutes();
-            toast(`Tussenstop bereikt: ${stop.punt.label}`, "succes", 4000);
-            spreek(`Je bent bij tussenstop ${stop.punt.label}.`);
+            toast(t("Tussenstop bereikt: {naam}", { naam: stop.punt.label }), "succes", 4000);
+            spreek(t("Je bent bij tussenstop {naam}.", { naam: stop.punt.label }));
         }
     });
 
-    // Aangekomen?
-    if (mijnLocatie.distanceTo(r.coords.at(-1)) < 30 || (r.afstand - plek.positie < 25 && plek.afstand < 40)) {
-        spreek("Je bent op je bestemming.");
-        toast("Je bent op je bestemming", "succes");
-        stopVolgen({ stil: true });
-        openAfsluitKaart();
-        return;
+    // Aangekomen? Alleen melden: afronden doet de onderzoeker zelf met "Eindpunt bereikt".
+    const bijEindpunt = mijnLocatie.distanceTo(r.coords.at(-1)) < 30 || (r.afstand - plek.positie < 25 && plek.afstand < 40);
+    if (bijEindpunt && !aangekomen) {
+        aangekomen = true;
+        spreek(t("Je bent op je bestemming."));
+        toast("Je bent op je bestemming. Tik op Eindpunt bereikt om de route af te ronden.", "succes", 8000);
+        document.getElementById("btn-eindpunt").classList.add("aandacht");
     }
 
-    // Van de route af? Dan opnieuw berekenen vanaf hier (hooguit eens per 15 seconden)
-    const marge = Math.max(50, Math.min(nauwkeurigheid, 100));
-    if (plek.afstand > marge && Date.now() - laatsteHerberekening > 15_000) {
-        laatsteHerberekening = Date.now();
-        toast("Je bent van de route af. We berekenen een nieuwe route…", "info", 3000);
-        spreek("Nieuwe route wordt berekend.");
-        planRoute({ vanaf: mijnLocatie, stil: true });
-        return;
+    // Van de route af wordt bewust níet opnieuw berekend: de vaste route blijft staan
+    // en de aanwijzingen gaan verder vanaf het dichtstbijzijnde punt op de route.
+    // Wel één melding als je ver weg bent; pas weer opnieuw na terugkeer op de route.
+    if (!verVanRoute && plek.afstand > VER_VAN_ROUTE) {
+        verVanRoute = true;
+        toast("Je bent ver van de route. Loop terug naar de route.", "fout", 8000);
+        spreek(t("Je bent ver van de route. Loop terug naar de route."));
+    } else if (verVanRoute && plek.afstand < TERUG_OP_ROUTE) {
+        verVanRoute = false;
+        toast("Je bent weer op de route.", "succes", 3000);
     }
 
     // Resterende afstand en tijd
@@ -2386,7 +2460,7 @@ function volgUpdate(nauwkeurigheid = 0) {
     const drempel = NU_DREMPEL[gekozenVervoer()];
 
     document.getElementById("nav-pijl").textContent = stap.pijl;
-    document.getElementById("nav-afstand").textContent = totStap < 15 ? "Nu" : `Over ${formatAfstand(totStap)}`;
+    document.getElementById("nav-afstand").textContent = totStap < 15 ? t("Nu") : t("Over {afstand}", { afstand: formatAfstand(totStap) });
     document.getElementById("nav-tekst").textContent = stap.tekst;
 
     if (k !== huidigeStap) {
@@ -2397,7 +2471,7 @@ function volgUpdate(nauwkeurigheid = 0) {
         li?.classList.add("nu");
         li?.scrollIntoView({ block: "nearest", behavior: "smooth" });
         const zin = stap.tekst.charAt(0).toLowerCase() + stap.tekst.slice(1);
-        spreek(totStap > drempel ? `Over ${spreekAfstand(totStap)}, ${zin}.` : `${stap.tekst}.`);
+        spreek(totStap > drempel ? t("Over {afstand}, {zin}.", { afstand: spreekAfstand(totStap), zin }) : `${stap.tekst}.`);
     } else if (!nuGezegd && totStap <= drempel) {
         nuGezegd = true;
         spreek(`${stap.tekst}.`);
@@ -2408,9 +2482,15 @@ function volgUpdate(nauwkeurigheid = 0) {
         const vooruit = b.positie - plek.positie;
         if (vooruit > -20 && vooruit < 600 && !gewaarschuwd.has(b.melding.id)) {
             gewaarschuwd.add(b.melding.id);
-            const waar = vooruit < 50 ? "Hier" : `Over ${formatAfstand(vooruit)}`;
-            toast(`${waar}: obstakel ${b.melding.nr} – ${b.melding.wat} (impact ${b.melding.impact}/5)`, "fout", 8000);
-            spreek(`Let op! ${vooruit < 50 ? "Hier" : `Over ${spreekAfstand(vooruit)}`} is een obstakel: ${b.melding.wat}.`);
+            const hier = vooruit < 50;
+            const waar = hier ? t("Hier") : t("Over {afstand}", { afstand: formatAfstand(vooruit) });
+            const { nr, wat, impact } = b.melding;
+            toast(t("{waar}: obstakel {nr} – {wat} (impact {impact}/5)", { waar, nr, wat, impact }), "fout", 8000);
+            spreek(
+                hier
+                    ? t("Let op! Hier is een obstakel: {wat}.", { wat })
+                    : t("Let op! Over {afstand} is een obstakel: {wat}.", { afstand: spreekAfstand(vooruit), wat })
+            );
         }
     }
 }
@@ -2420,6 +2500,33 @@ btnVolgen.addEventListener("click", () => {
     if (!volgen) return openIntroKaart();
     stopVolgen();
     openAfsluitKaart();
+});
+
+// --- Knoppen tijdens het lopen ---
+
+document.getElementById("btn-volg-obstakel").addEventListener("click", openSnelMelding);
+
+// Opent de eerstvolgende opdracht die nog niet is ingevuld; zijn ze allemaal gedaan, dan een nieuwe.
+// (Een specifieke opdracht kies je in de lijst onder de knoppen.)
+document.getElementById("btn-volg-opdracht").addEventListener("click", () => {
+    openOpdracht(opdrachten.find((o) => !o.gelukt) || null);
+});
+
+document.getElementById("btn-eindpunt").addEventListener("click", () => {
+    stopVolgen({ stil: true });
+    openAfsluitKaart();
+});
+
+document.getElementById("btn-volg-stop").addEventListener("click", async () => {
+    const ja = await bevestig({
+        titel: "Weet je zeker dat je deze route wil stoppen?",
+        tekst: "De obstakels blijven opgeslagen.",
+        okTekst: "Ja, stoppen",
+        annuleerTekst: "Doorgaan",
+        icoon: "🛑",
+        gevaar: true,
+    });
+    if (ja) stopVolgen();
 });
 
 btnGeluid.addEventListener("click", () => {
@@ -2504,7 +2611,7 @@ function bewaarRoutes() {
 
 let opgeslagenRoutes = [...VASTE_ROUTES, ...laadRoutes()];
 
-const puntLabel = (p) => (p ? p.label : "Mijn locatie");
+const puntLabel = (p) => (p ? p.label : t("Mijn locatie"));
 const zelfdePunt = (a, b) => (!a && !b) || (a && b && L.latLng(a).distanceTo(b) < 10);
 
 /** De route zoals die nu in het paneel staat, of null als de velden niet meer bij de berekende route passen. */
@@ -2543,15 +2650,15 @@ function werkOpslaanKnopBij() {
     btnRouteOpslaan.textContent = al ? "★ Opgeslagen" : "☆ Opslaan";
     btnRouteOpslaan.title = al?.vast
         ? "Vaste route: staat voor iedereen in de lijst"
-        : al ? `Opgeslagen als "${routeNaam(al)}" — tik om niet meer op te slaan` : "Route opslaan";
+        : al ? t('Opgeslagen als "{naam}" — tik om niet meer op te slaan', { naam: routeNaam(al) }) : "Route opslaan";
     btnRouteOpslaan.classList.toggle("opgeslagen", !!al);
     // Naam bovenaan het routepaneel: de opgeslagen naam, anders naar de bestemming
     const bestemming = routePunten.naar?.label || routeNaarInput.value.trim();
-    document.getElementById("route-naam").textContent = al ? routeNaam(al) : bestemming ? `Naar ${bestemming}` : "Route";
+    document.getElementById("route-naam").textContent = al ? routeNaam(al) : bestemming ? t("Naar {bestemming}", { bestemming }) : "Route";
 }
 
 /** Naam van een opgeslagen route; oudere routes zonder naam heten naar hun bestemming. */
-const routeNaam = (r) => r.naam || `Naar ${r.naar.label}`;
+const routeNaam = (r) => r.naam || t("Naar {bestemming}", { bestemming: r.naar.label });
 
 function renderOpgeslagen() {
     document.getElementById("aantal").textContent = opgeslagenRoutes.length;
@@ -2570,8 +2677,8 @@ function renderOpgeslagen() {
                         <small>${escapeHtml(puntLabel(r.van))} → ${escapeHtml(r.naar.label)}</small>
                         ${r.stops?.length ? `<small>via ${r.stops.map((st) => escapeHtml(st.label)).join(", ")}</small>` : ""}
                         <span class="lijst-tags">
-                            <span class="tag">${v.label}</span>
-                            <span class="tag">${r.vast ? "Vaste route" : `Opgeslagen ${formatDatum(r.opgeslagen)}`}</span>
+                            <span class="tag">${t(v.label)}</span>
+                            <span class="tag">${r.vast ? t("Vaste route") : t("Opgeslagen {datum}", { datum: formatDatum(r.opgeslagen) })}</span>
                         </span>
                     </span>
                 </button>
@@ -2579,8 +2686,8 @@ function renderOpgeslagen() {
                     r.vast
                         ? ""
                         : `<span class="route-item-knoppen">
-                    <button class="route-item-knop" type="button" data-hernoem-route="${r.id}" aria-label="Route ${escapeHtml(routeNaam(r))} hernoemen" title="Naam wijzigen">✏️</button>
-                    <button class="route-item-knop" type="button" data-wis-route="${r.id}" aria-label="Route ${escapeHtml(routeNaam(r))} verwijderen" title="Verwijderen">🗑️</button>
+                    <button class="route-item-knop" type="button" data-hernoem-route="${r.id}" aria-label="${escapeHtml(t("Route {naam} hernoemen", { naam: routeNaam(r) }))}" title="Naam wijzigen">✏️</button>
+                    <button class="route-item-knop" type="button" data-wis-route="${r.id}" aria-label="${escapeHtml(t("Route {naam} verwijderen", { naam: routeNaam(r) }))}" title="Verwijderen">🗑️</button>
                 </span>`
                 }
             </li>`;
@@ -2604,7 +2711,7 @@ btnRouteOpslaan.addEventListener("click", async () => {
         bewaarRoutes();
         toast("Route niet meer opgeslagen", "info", 3000);
     } else {
-        const standaard = `Naar ${g.naar.label}`;
+        const standaard = t("Naar {bestemming}", { bestemming: g.naar.label });
         const naam = await vraagTekst({
             titel: "Route opslaan",
             tekst: "Geef je route een naam, zodat je hem makkelijk terugvindt.",
@@ -2628,7 +2735,7 @@ btnRouteOpslaan.addEventListener("click", async () => {
             toast("Opslaan mislukt: de opslag in deze browser is vol.", "fout", 8000);
             return;
         }
-        toast(`"${naam || standaard}" opgeslagen`, "succes", 3000);
+        toast(t('"{naam}" opgeslagen', { naam: naam || standaard }), "succes", 3000);
     }
     renderOpgeslagen();
     werkOpslaanKnopBij();
@@ -2680,7 +2787,7 @@ opgeslagenLijst.addEventListener("click", async (e) => {
         if (!r) return;
         bevestig({
             titel: "Route verwijderen?",
-            tekst: `"${routeNaam(r)}" wordt uit je opgeslagen routes gehaald.`,
+            tekst: t('"{naam}" wordt uit je opgeslagen routes gehaald.', { naam: routeNaam(r) }),
             okTekst: "Ja, verwijderen",
             icoon: "🗑️",
             gevaar: true,
@@ -2711,7 +2818,7 @@ renderOpgeslagen();
 async function wegnaamBij(punt) {
     try {
         const url = `https://nominatim.openstreetmap.org/reverse?format=json&zoom=17&lat=${punt.lat}&lon=${punt.lng}`;
-        const antwoord = await fetchMetTimeout(url, 5_000, { headers: { "Accept-Language": "nl" } });
+        const antwoord = await fetchMetTimeout(url, 5_000, { headers: { "Accept-Language": taal } });
         const { address: a = {} } = await antwoord.json();
         const weg = a.road || a.pedestrian || a.cycleway || a.footway || a.path;
         const plaats = a.village || a.town || a.city || a.municipality;
@@ -2776,7 +2883,7 @@ function renderOpdrachten() {
             const tags = [
                 `<span class="tag ${o.gelukt ? `tag-${o.gelukt}` : ""}">${o.gelukt ? GELUKT_LABEL[o.gelukt] : "Nog te doen"}</span>`,
                 o.obstakel ? '<span class="tag tag-obstakel">Obstakel</span>' : "",
-                o.geluiden?.length ? `<span class="tag">${o.geluiden.length} ${o.geluiden.length === 1 ? "opname" : "opnames"}</span>` : "",
+                o.geluiden?.length ? `<span class="tag">${t(o.geluiden.length === 1 ? "{n} opname" : "{n} opnames", { n: o.geluiden.length })}</span>` : "",
             ].join("");
             return `
             <li>
@@ -2811,7 +2918,7 @@ function openOpdracht(opdracht = null) {
         }
     }
     const nr = opdracht ? opdrachten.indexOf(opdracht) + 1 : opdrachten.length + 1;
-    document.getElementById("opdracht-titel").textContent = `Opdrachtkaart ${nr}`;
+    document.getElementById("opdracht-titel").textContent = t("Opdrachtkaart {nr}", { nr });
     btnOpdrachtVerwijder.hidden = !opdracht;
     opdrachtOpname.laad(opdracht?.geluiden || []);
     werkOpdrachtZinBij();
@@ -2897,7 +3004,7 @@ btnOpdrachtVerwijder.addEventListener("click", async () => {
     if (!o) return;
     const ja = await bevestig({
         titel: "Opdracht verwijderen?",
-        tekst: `"${o.opdracht}" en alles wat je erbij hebt ingevuld wordt verwijderd.`,
+        tekst: t('"{opdracht}" en alles wat je erbij hebt ingevuld wordt verwijderd.', { opdracht: o.opdracht }),
         okTekst: "Ja, verwijderen",
         icoon: "🗑️",
         gevaar: true,
@@ -2944,7 +3051,10 @@ function openIntroKaart() {
     introDialoog.returnValue = "";
     const tip = document.getElementById("intro-opdrachten");
     tip.hidden = opdrachten.length === 0;
-    tip.textContent = `Op deze route ${opdrachten.length === 1 ? "staat 1 opdracht" : `staan ${opdrachten.length} opdrachten`}: ${opdrachten.map((o) => o.opdracht).join("; ")}.`;
+    tip.textContent = t(opdrachten.length === 1 ? "Op deze route staat 1 opdracht: {lijst}." : "Op deze route staan {n} opdrachten: {lijst}.", {
+        n: opdrachten.length,
+        lijst: opdrachten.map((o) => o.opdracht).join("; "),
+    });
     introDialoog.showModal();
     introDialoog.querySelector(".dialoog-inhoud").scrollTop = 0;
 }
@@ -2960,13 +3070,13 @@ function openAfsluitKaart() {
     afsluitDialoog.returnValue = "";
     const nieuw = wandelingStart ? meldingen.filter((m) => (m.aangemaakt || "") >= wandelingStart).length : 0;
     const klaar = opdrachten.filter((o) => o.gelukt).length;
-    const delen = [`${nieuw} ${nieuw === 1 ? "obstakel" : "obstakels"} vastgelegd`];
-    if (opdrachten.length) delen.push(`${klaar} van ${opdrachten.length} opdrachten ingevuld`);
+    const delen = [t(nieuw === 1 ? "{n} obstakel vastgelegd" : "{n} obstakels vastgelegd", { n: nieuw })];
+    if (opdrachten.length) delen.push(t("{klaar} van {n} opdrachten ingevuld", { klaar, n: opdrachten.length }));
     const opnames = wandelingStart
         ? [...meldingen, ...opdrachten].flatMap((x) => x.geluiden || []).filter((g) => g.tijd >= wandelingStart).length
         : 0;
-    delen.push(`${opnames} ${opnames === 1 ? "geluidsopname" : "geluidsopnames"}`);
-    document.getElementById("afsluit-samenvatting").textContent = `Onderweg: ${delen.join(" · ")}.`;
+    delen.push(t(opnames === 1 ? "{n} geluidsopname" : "{n} geluidsopnames", { n: opnames }));
+    document.getElementById("afsluit-samenvatting").textContent = t("Onderweg: {delen}.", { delen: delen.join(" · ") });
     afsluitDialoog.showModal();
     afsluitDialoog.querySelector(".dialoog-inhoud").scrollTop = 0;
 }
@@ -3009,7 +3119,7 @@ let nagesprekGewijzigd = false;
 function afspraakTekst(n) {
     if (!n.datum) return null;
     const datum = new Date(`${n.datum}T${n.tijd || "12:00"}`);
-    const dag = datum.toLocaleDateString("nl-NL", { weekday: "short", day: "numeric", month: "short" });
+    const dag = datum.toLocaleDateString(taalLocale(), { weekday: "short", day: "numeric", month: "short" });
     return n.tijd ? `${dag}, ${n.tijd}` : dag;
 }
 
@@ -3028,11 +3138,11 @@ function renderNagesprekken() {
         .map((n) => {
             const wanneer =
                 n.moment === "later"
-                    ? [afspraakTekst(n) || "Nog geen datum", n.plek].filter(Boolean).join(" · ")
-                    : `Direct na de route · ${formatDatum(n.aangemaakt)}`;
+                    ? [afspraakTekst(n) || t("Nog geen datum"), n.plek].filter(Boolean).join(" · ")
+                    : t("Direct na de route · {datum}", { datum: formatDatum(n.aangemaakt) });
             const tags = [
                 n.gehouden ? '<span class="tag tag-actief">✓ Gehouden</span>' : '<span class="tag tag-gepland">Gepland</span>',
-                n.geluiden?.length ? `<span class="tag">${n.geluiden.length} ${n.geluiden.length === 1 ? "opname" : "opnames"}</span>` : "",
+                n.geluiden?.length ? `<span class="tag">${t(n.geluiden.length === 1 ? "{n} opname" : "{n} opnames", { n: n.geluiden.length })}</span>` : "",
             ].join("");
             return `
             <li>
@@ -3040,7 +3150,7 @@ function renderNagesprekken() {
                     <span class="lijst-icoon">${n.gehouden ? "💬" : "📅"}</span>
                     <span class="lijst-tekst">
                         <strong>${escapeHtml(n.wandeling || "Nagesprek")}</strong>
-                        ${n.metWie ? `<small>Met ${escapeHtml(n.metWie)}</small>` : ""}
+                        ${n.metWie ? `<small>${escapeHtml(t("Met {wie}", { wie: n.metWie }))}</small>` : ""}
                         <small>${escapeHtml(wanneer)}</small>
                         <span class="lijst-tags">${tags}</span>
                     </span>
@@ -3253,7 +3363,9 @@ afsluitDialoog.addEventListener("close", () => {
         routeId: opgeslagen?.id || "",
         wandeling: opgeslagen
             ? routeNaam(opgeslagen)
-            : `${new Date().toLocaleDateString("nl-NL", { day: "numeric", month: "short" })}${naar ? ` – naar ${naar}` : ""}`,
+            : naar
+              ? t("{datum} – naar {naar}", { datum: new Date().toLocaleDateString(taalLocale(), { day: "numeric", month: "short" }), naar })
+              : new Date().toLocaleDateString(taalLocale(), { day: "numeric", month: "short" }),
         ervaring,
         aanvulling,
     });
@@ -3262,6 +3374,32 @@ afsluitDialoog.addEventListener("close", () => {
 });
 
 renderNagesprekken();
+
+// ---------- Taal gewisseld (zie i18n.js) ----------
+// Vaste teksten vertaalt i18n.js zelf; hier tekenen we opnieuw wat variabelen bevat.
+
+document.addEventListener("taalgewijzigd", () => {
+    document.querySelectorAll("#impact-keuze input").forEach((el) => el.setAttribute("aria-label", impactLabel(el.value)));
+    render();
+    renderStops();
+    renderOpgeslagen();
+    renderOpdrachten();
+    renderNagesprekken();
+    werkOpslaanKnopBij();
+    if (locatieMarker) {
+        locatieMarker.getPopup().getContent().querySelector(".locatie-nauwkeurig").textContent = t("Nauwkeurig tot ± {m} m", {
+            m: Math.round(nauwkeurigheidCirkel.getRadius()),
+        });
+    }
+    if (actieveRoute) {
+        tekenRoutes();
+        toonRouteInfo();
+        if (volgen) {
+            huidigeStap = -1; // huidige aanwijzing opnieuw tonen (en uitspreken) in de nieuwe taal
+            volgUpdate();
+        }
+    }
+});
 
 // ---------- Start ----------
 
