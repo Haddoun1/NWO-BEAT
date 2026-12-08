@@ -630,11 +630,11 @@ body {
     transform: rotate(90deg);
 }
 
-/* Mijn-locatie-knop (boven de meld-knop) */
+/* Mijn-locatie-knop rechtsonder */
 .locatie-knop {
     position: fixed;
     right: 28px;
-    bottom: 108px;
+    bottom: 32px;
     z-index: 1000;
     width: 52px;
     height: 52px;
@@ -1221,6 +1221,67 @@ textarea {
 
 @keyframes knipper {
     50% { opacity: 0.25; }
+}
+
+/* Nagesprekkaart: obstakels die tijdens de wandeling zijn vastgelegd */
+.nagesprek-obstakels {
+    list-style: none;
+    margin: 4px 0 0;
+    padding: 0;
+    display: grid;
+    gap: 8px;
+}
+
+.nagesprek-obstakels button {
+    width: 100%;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 10px 12px;
+    border: 0;
+    border-left: 4px solid var(--kleur, var(--ink-oranje));
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--kleur, var(--ink-oranje)) 8%, white);
+    font: inherit;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.15s;
+}
+
+.nagesprek-obstakels button:hover,
+.nagesprek-obstakels button:focus-visible {
+    background: color-mix(in srgb, var(--kleur, var(--ink-oranje)) 16%, white);
+}
+
+.nagesprek-obstakels .obstakel-pijl {
+    align-self: center;
+    color: var(--grijs);
+    font-size: 1.1rem;
+}
+
+.nagesprek-obstakels .obstakel-emoji {
+    font-size: 1.4rem;
+    line-height: 1;
+}
+
+.nagesprek-obstakels .obstakel-tekst {
+    flex: 1;
+    min-width: 0;
+}
+
+.nagesprek-obstakels .obstakel-tekst small {
+    display: block;
+    color: var(--grijs);
+    font-size: 0.82rem;
+}
+
+.nagesprek-obstakels img {
+    width: 56px;
+    height: 56px;
+    object-fit: cover;
+    border-radius: 8px;
+    flex-shrink: 0;
 }
 
 /* Obstakelkaart: vraag onder de kop, nummer, impact, permanent/tijdelijk */
@@ -2184,7 +2245,7 @@ textarea.ongeldig,
     }
 
     .locatie-knop {
-        top: 176px;
+        top: 112px;
         bottom: auto;
         right: 12px;
         width: 46px;
@@ -2926,16 +2987,16 @@ textarea.ongeldig,
 
 /* ---------- Nagesprekken ---------- */
 
-#btn-nagesprekken {
+#btn-afgerond {
     background: var(--tw-lichtblauw);
     color: var(--tw-donkerblauw);
 }
 
-#btn-nagesprekken:hover {
+#btn-afgerond:hover {
     background: color-mix(in srgb, var(--tw-lichtblauw) 85%, var(--tw-paars));
 }
 
-#btn-nagesprekken .aantal {
+#btn-afgerond .aantal {
     margin-left: 2px;
 }
 
@@ -2977,4 +3038,60 @@ textarea.ongeldig,
         max-height: 52vh;
         max-height: 52dvh;
     }
+}
+
+/* ---------- Teksten die maar in één taal bestaan ---------- */
+
+html:not([lang="en"]) .alleen-en,
+html[lang="en"] .alleen-nl {
+    display: none;
+}
+
+/* ---------- Afgeronde routes ---------- */
+
+.wandeling-kop {
+    gap: 8px;
+}
+
+.wandeling-kop h2 {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.wandeling-info {
+    margin: -4px 0 0;
+    font-size: 0.88rem;
+    color: var(--grijs);
+}
+
+.wandeling-nagesprek {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.wandeling-nagesprek p {
+    margin: 0;
+    font-size: 0.9rem;
+}
+
+.wandeling-nagesprek dl {
+    margin: 0;
+    font-size: 0.88rem;
+}
+
+.wandeling-nagesprek dt {
+    font-weight: 700;
+    margin-top: 6px;
+}
+
+.wandeling-nagesprek dd {
+    margin: 2px 0 0;
+    white-space: pre-line;
+}
+
+.wandeling-verwijder {
+    align-self: flex-start;
+    margin-top: 8px;
 }
