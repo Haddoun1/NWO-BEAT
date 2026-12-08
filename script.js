@@ -3114,6 +3114,30 @@ function bewaarNagesprekken() {
 let nagesprekken = laadNagesprekken();
 let nagesprekBewerkId = null;
 let nagesprekGewijzigd = false;
+let nagesprekObstakelIds = []; // obstakels die tijdens de besproken wandeling zijn vastgelegd
+
+/** Toont in de nagesprekkaart de obstakels van de wandeling (verwijderde obstakels vallen weg). */
+function renderNagesprekObstakels() {
+    const lijst = nagesprekObstakelIds.map((id) => meldingen.find((m) => m.id === id)).filter(Boolean);
+    document.getElementById("nagesprek-obstakels-blok").hidden = lijst.length === 0;
+    document.getElementById("nagesprek-obstakels").innerHTML = lijst
+        .map((m) => {
+            const impact = impactVan(m);
+            const details = [m.adres || m.locatie, m.waarom].filter(Boolean);
+            return `
+            <li><button type="button" data-nagesprek-obstakel="${m.id}" style="--kleur:${impact.kleur}" title="${escapeHtml(t("Obstakel bewerken"))}">
+                <span class="obstakel-emoji" aria-hidden="true">${impact.emoji}</span>
+                <span class="obstakel-tekst">
+                    <b>${escapeHtml(m.wat)}</b>
+                    <small>${escapeHtml(t("Obstakel {nr} · impact {impact}/5", { nr: m.nr ?? "?", impact: m.impact }))}</small>
+                    ${details.map((d) => `<small>${escapeHtml(d)}</small>`).join("")}
+                </span>
+                ${m.fotos?.length ? `<img src="${m.fotos[0]}" alt="">` : ""}
+                <span class="obstakel-pijl" aria-hidden="true">✎</span>
+            </button></li>`;
+        })
+        .join("");
+}
 
 /** "di 25 nov., 14:00" — of null als er geen datum is. */
 function afspraakTekst(n) {
@@ -3214,6 +3238,8 @@ function openNagesprek(nagesprek = null, voorinvullen = {}) {
     werkWandelingVeldBij();
     werkAfspraakVeldenBij();
     btnNagesprekVerwijder.hidden = !nagesprek;
+    nagesprekObstakelIds = nagesprek?.obstakelIds || voorinvullen.obstakelIds || [];
+    renderNagesprekObstakels();
     nagesprekOpname.laad(nagesprek?.geluiden || []);
     nagesprekGewijzigd = false;
     nagesprekDialoog.showModal();
@@ -3234,6 +3260,17 @@ async function probeerNagesprekTeSluiten() {
     }
     nagesprekDialoog.close();
 }
+
+// Obstakel in de nagesprekkaart aanklikken: het obstakelformulier opent erbovenop om te bewerken of aan te vullen
+document.getElementById("nagesprek-obstakels").addEventListener("click", (e) => {
+    const knop = e.target.closest("[data-nagesprek-obstakel]");
+    const m = knop && meldingen.find((x) => x.id === knop.dataset.nagesprekObstakel);
+    if (m) openFormulier(L.latLng(m.lat, m.lng), m);
+});
+// Obstakelformulier dicht (opgeslagen of verwijderd): de lijst in een open nagesprekkaart bijwerken
+dialoog.addEventListener("close", () => {
+    if (nagesprekDialoog.open) renderNagesprekObstakels();
+});
 
 nagesprekForm.addEventListener("input", () => (nagesprekGewijzigd = true));
 nagesprekForm.addEventListener("change", (e) => {
@@ -3264,6 +3301,7 @@ nagesprekForm.addEventListener("submit", async (e) => {
         bedankt: !!data.bedankt,
         vervolgUitgelegd: !!data.vervolgUitgelegd,
         geluiden: nagesprekOpname.lijst(),
+        obstakelIds: nagesprekObstakelIds,
         aangemaakt: vorig?.aangemaakt || nu,
         bijgewerkt: nu,
     };
@@ -3368,6 +3406,8 @@ afsluitDialoog.addEventListener("close", () => {
               : new Date().toLocaleDateString(taalLocale(), { day: "numeric", month: "short" }),
         ervaring,
         aanvulling,
+        // Obstakels die tijdens deze wandeling zijn gepind
+        obstakelIds: wandelingStart ? meldingen.filter((m) => (m.aangemaakt || "") >= wandelingStart).map((m) => m.id) : [],
     });
     // Antwoorden van de eindkaart nog niet opgeslagen: waarschuwen als je de nagesprekkaart zomaar sluit
     if (ervaring || aanvulling) nagesprekGewijzigd = true;
@@ -3385,6 +3425,7 @@ document.addEventListener("taalgewijzigd", () => {
     renderOpgeslagen();
     renderOpdrachten();
     renderNagesprekken();
+    renderNagesprekObstakels();
     werkOpslaanKnopBij();
     if (locatieMarker) {
         locatieMarker.getPopup().getContent().querySelector(".locatie-nauwkeurig").textContent = t("Nauwkeurig tot ± {m} m", {

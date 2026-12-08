@@ -1223,6 +1223,67 @@ textarea {
     50% { opacity: 0.25; }
 }
 
+/* Nagesprekkaart: obstakels die tijdens de wandeling zijn vastgelegd */
+.nagesprek-obstakels {
+    list-style: none;
+    margin: 4px 0 0;
+    padding: 0;
+    display: grid;
+    gap: 8px;
+}
+
+.nagesprek-obstakels button {
+    width: 100%;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 10px 12px;
+    border: 0;
+    border-left: 4px solid var(--kleur, var(--ink-oranje));
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--kleur, var(--ink-oranje)) 8%, white);
+    font: inherit;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.15s;
+}
+
+.nagesprek-obstakels button:hover,
+.nagesprek-obstakels button:focus-visible {
+    background: color-mix(in srgb, var(--kleur, var(--ink-oranje)) 16%, white);
+}
+
+.nagesprek-obstakels .obstakel-pijl {
+    align-self: center;
+    color: var(--grijs);
+    font-size: 1.1rem;
+}
+
+.nagesprek-obstakels .obstakel-emoji {
+    font-size: 1.4rem;
+    line-height: 1;
+}
+
+.nagesprek-obstakels .obstakel-tekst {
+    flex: 1;
+    min-width: 0;
+}
+
+.nagesprek-obstakels .obstakel-tekst small {
+    display: block;
+    color: var(--grijs);
+    font-size: 0.82rem;
+}
+
+.nagesprek-obstakels img {
+    width: 56px;
+    height: 56px;
+    object-fit: cover;
+    border-radius: 8px;
+    flex-shrink: 0;
+}
+
 /* Obstakelkaart: vraag onder de kop, nummer, impact, permanent/tijdelijk */
 .stap-vraag {
     margin: -6px 0 0;
