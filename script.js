@@ -167,15 +167,39 @@ L.control.scale({ imperial: false, position: "bottomleft" }).addTo(map);
 const meldingLaag = L.layerGroup().addTo(map);
 
 // ---------- Opslag (voorlopig alleen in deze browser) ----------
+// Obstakels (met foto's) staan in IndexedDB: localStorage is maar ~5 MB en raakt met een paar foto's vol,
+// waardoor nieuwe obstakels niet meer opgeslagen konden worden. Oude gegevens uit localStorage gaan er één keer naartoe.
 
-function laadMeldingen() {
+let meldingenInLocalStorage = false; // alleen als IndexedDB niet werkt
+
+async function laadMeldingen() {
+    try {
+        const opgeslagen = await dataActie("gegevens", "readonly", (s) => s.get("meldingen"));
+        if (Array.isArray(opgeslagen)) return opgeslagen;
+    } catch (err) {
+        console.warn("IndexedDB werkt niet, obstakels blijven in localStorage", err);
+        meldingenInLocalStorage = true;
+    }
     let lijst;
     try {
-        lijst = JSON.parse(localStorage.getItem(OPSLAG_SLEUTEL)) || [];
+        lijst = zetOudeMeldingenOm(JSON.parse(localStorage.getItem(OPSLAG_SLEUTEL)) || []);
     } catch {
         return [];
     }
-    // Meldingen van vóór de obstakelkaart omzetten (titel/ernst/datums → obstakelvelden)
+    if (!meldingenInLocalStorage && lijst.length) {
+        try {
+            await dataActie("gegevens", "readwrite", (s) => s.put(lijst, "meldingen"));
+            localStorage.removeItem(OPSLAG_SLEUTEL); // ruimte vrijmaken; alles staat nu in IndexedDB
+        } catch (err) {
+            console.warn("Overzetten naar IndexedDB mislukt", err);
+            meldingenInLocalStorage = true;
+        }
+    }
+    return lijst;
+}
+
+/** Meldingen van vóór de obstakelkaart omzetten (titel/ernst/datums → obstakelvelden). */
+function zetOudeMeldingenOm(lijst) {
     let volgende = Math.max(0, ...lijst.map((m) => Number(m.nr) || 0)) + 1;
     return lijst.map((m) => {
         if (m.wat !== undefined) return m;
@@ -198,9 +222,12 @@ function laadMeldingen() {
     });
 }
 
-function bewaarMeldingen() {
+/** Bewaart alle obstakels; geeft false als het niet lukte. */
+async function bewaarMeldingen() {
+    if (!meldingenGeladen) return false; // anders overschrijven we de opgeslagen obstakels met een lege lijst
     try {
-        localStorage.setItem(OPSLAG_SLEUTEL, JSON.stringify(meldingen));
+        if (meldingenInLocalStorage) localStorage.setItem(OPSLAG_SLEUTEL, JSON.stringify(meldingen));
+        else await dataActie("gegevens", "readwrite", (s) => s.put(meldingen, "meldingen"));
         return true;
     } catch (err) {
         console.warn("Opslaan mislukt", err);
@@ -208,7 +235,8 @@ function bewaarMeldingen() {
     }
 }
 
-let meldingen = laadMeldingen();
+let meldingen = []; // wordt bij het starten geladen (zie onderaan)
+let meldingenGeladen = false;
 
 // ---------- Hulpfuncties ----------
 
@@ -264,26 +292,33 @@ const tijdLabel = (iso) => new Date(iso).toLocaleTimeString(taalLocale(), { hour
 
 // Geluid staat in IndexedDB: localStorage is te klein (en kan alleen tekst bewaren).
 // Een melding/opdracht bewaart alleen { id, tijd, duur } per opname.
-let geluidDbBelofte = null;
-function geluidDb() {
-    geluidDbBelofte ??= new Promise((resolve, reject) => {
-        const verzoek = indexedDB.open("nwo-beat-geluid", 1);
-        verzoek.onupgradeneeded = () => verzoek.result.createObjectStore("opnames");
+// Dezelfde database bewaart sinds versie 2 ook de obstakels (store "gegevens").
+let dbBelofte = null;
+function opslagDb() {
+    dbBelofte ??= new Promise((resolve, reject) => {
+        const verzoek = indexedDB.open("nwo-beat-geluid", 2);
+        verzoek.onupgradeneeded = () => {
+            const db = verzoek.result;
+            if (!db.objectStoreNames.contains("opnames")) db.createObjectStore("opnames");
+            if (!db.objectStoreNames.contains("gegevens")) db.createObjectStore("gegevens");
+        };
         verzoek.onsuccess = () => resolve(verzoek.result);
         verzoek.onerror = () => reject(verzoek.error);
     });
-    return geluidDbBelofte;
+    return dbBelofte;
 }
 
-async function geluidActie(modus, actie) {
-    const db = await geluidDb();
+async function dataActie(store, modus, actie) {
+    const db = await opslagDb();
     return new Promise((resolve, reject) => {
-        const tx = db.transaction("opnames", modus);
-        const verzoek = actie(tx.objectStore("opnames"));
+        const tx = db.transaction(store, modus);
+        const verzoek = actie(tx.objectStore(store));
         tx.oncomplete = () => resolve(verzoek?.result);
         tx.onerror = tx.onabort = () => reject(tx.error);
     });
 }
+
+const geluidActie = (modus, actie) => dataActie("opnames", modus, actie);
 
 const bewaarGeluid = (id, blob) => geluidActie("readwrite", (opslag) => opslag.put(blob, id));
 const haalGeluid = (id) => geluidActie("readonly", (opslag) => opslag.get(id));
@@ -717,28 +752,33 @@ function toonFoto(src) {
 }
 lightbox.addEventListener("click", () => lightbox.close());
 
-// Geluid in een popup pas laden als de popup opengaat (en weer vrijgeven bij sluiten)
-map.on("popupopen", (e) => {
-    e.popup.getElement()?.querySelectorAll("audio[data-geluid]").forEach(async (audio) => {
+/** Zet de opnames in de spelers (<audio data-geluid="id">) binnen een element. */
+function laadGeluidspelers(houder) {
+    houder?.querySelectorAll("audio[data-geluid]").forEach(async (audio) => {
         const blob = await haalGeluid(audio.dataset.geluid).catch(() => null);
+        if (!audio.isConnected) return;
         if (blob) zetGeluidBron(audio, URL.createObjectURL(blob));
         else audio.outerHTML = '<small class="opname-weg">Niet gevonden in deze browser</small>';
     });
-});
-map.on("popupclose", (e) => {
-    e.popup.getElement()?.querySelectorAll("audio[src^='blob:']").forEach((a) => URL.revokeObjectURL(a.src));
-});
+}
 
 // Op mobiel: tijdens een open popup het paneel en de zwevende knoppen verbergen,
 // en de kaart zo verschuiven dat de popup onder de topbar past.
+// Daarna pas het geluid laden: popup.update() bouwt de inhoud opnieuw op, waardoor spelers die
+// eerder gevuld waren leeg terugkwamen (geluid was dan alleen via "Bewerken" te beluisteren).
 const isMobiel = () => matchMedia("(max-width: 760px)").matches;
 map.on("popupopen", (e) => {
-    if (!isMobiel()) return;
-    document.body.classList.add("popup-open");
-    const onderkantTopbar = document.querySelector(".topbar").getBoundingClientRect().bottom;
-    e.popup.options.autoPanPaddingTopLeft = L.point(12, onderkantTopbar + 12);
-    e.popup.options.autoPanPaddingBottomRight = L.point(12, 16);
-    e.popup.update(); // opnieuw schuiven met de nieuwe marges
+    if (isMobiel()) {
+        document.body.classList.add("popup-open");
+        const onderkantTopbar = document.querySelector(".topbar").getBoundingClientRect().bottom;
+        e.popup.options.autoPanPaddingTopLeft = L.point(12, onderkantTopbar + 12);
+        e.popup.options.autoPanPaddingBottomRight = L.point(12, 16);
+        e.popup.update(); // opnieuw schuiven met de nieuwe marges
+    }
+    laadGeluidspelers(e.popup.getElement());
+});
+map.on("popupclose", (e) => {
+    e.popup.getElement()?.querySelectorAll("audio[src^='blob:']").forEach((a) => URL.revokeObjectURL(a.src));
 });
 map.on("popupclose", () => document.body.classList.remove("popup-open"));
 
@@ -770,9 +810,10 @@ function render() {
     meldingLaag.clearLayers();
     markers.clear();
 
+    // Bij een geopende afgeronde route alleen de obstakels van die route; anders alles volgens de filters
     const duren = actieveDuren();
-    const zichtbaar = meldingen
-        .filter((m) => duren.includes(m.duur || "onbekend")) // niets gekozen telt als onbekend
+    const zichtbaar = (getoondeWandeling ? obstakelsVan(getoondeWandeling) : meldingen)
+        .filter((m) => getoondeWandeling || duren.includes(m.duur || "onbekend")) // niets gekozen telt als onbekend
         .sort((a, b) => (Number(a.nr) || 0) - (Number(b.nr) || 0));
 
     for (const m of zichtbaar) {
@@ -959,10 +1000,13 @@ form.addEventListener("submit", async (e) => {
     if (bewerkId) {
         meldingen = meldingen.map((m) => (m.id === bewerkId ? { ...m, ...melding } : m));
     } else {
-        meldingen = [...meldingen, { ...melding, aangemaakt: nu }];
+        // Tijdens een wandeling hoort het obstakel bij die wandeling (zie Afgeronde routes)
+        // (of bij de afgeronde route die openstaat, als je achteraf nog een obstakel toevoegt)
+        const bij = actieveWandeling || getoondeWandeling;
+        meldingen = [...meldingen, { ...melding, aangemaakt: nu, ...(bij && { wandelingId: bij.id }) }];
     }
 
-    if (!bewaarMeldingen()) {
+    if (!(await bewaarMeldingen())) {
         meldingen = vorige;
         toast("Opslaan mislukt: de opslag in deze browser is vol. Verwijder een paar foto's of oude obstakels en probeer het opnieuw.", "fout", 8000);
         return;
@@ -971,7 +1015,8 @@ form.addEventListener("submit", async (e) => {
     meldingOpname.commit();
     dialoog.close();
     render();
-    markers.get(melding.id)?.openPopup();
+    // Vanuit het nagesprek bewerkt: de kaart erachter laten zoals hij is
+    if (!nagesprekDialoog.open) markers.get(melding.id)?.openPopup();
     toast(bewerkId ? "Obstakel bijgewerkt" : "Obstakel opgeslagen — bedankt!", "succes", 3000);
 });
 
@@ -1163,14 +1208,7 @@ function zetPlaatsModus(aan) {
     document.body.classList.toggle("plaats-modus", aan);
 }
 
-// Melden-knop: normaal een plek op de kaart kiezen, tijdens het volgen van een route direct "hier melden"
-const btnNieuw = document.getElementById("btn-nieuw");
-btnNieuw.addEventListener("click", () => (volgen ? openSnelMelding() : zetPlaatsModus(true)));
-
-function zetMeldKnop(hier) {
-    btnNieuw.querySelector(".fab-tekst").textContent = hier ? "Obstakel hier" : "Obstakel";
-    btnNieuw.setAttribute("aria-label", hier ? "Obstakel melden op je huidige locatie" : "Obstakel melden");
-}
+// (De zwevende "+ Obstakel"-knop is weg: melden gaat via een tik op de kaart of tijdens de route.)
 document.getElementById("btn-annuleer-plaats").addEventListener("click", () => zetPlaatsModus(false));
 document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") zetPlaatsModus(false);
@@ -1211,6 +1249,7 @@ document.addEventListener(
                 wisGeluiden((melding.geluiden || []).map((g) => g.id));
                 map.closePopup();
                 render();
+                werkAfgerondBij();
                 toast("Obstakel verwijderd", "succes", 3000);
             });
         }
@@ -2223,6 +2262,7 @@ function wisRoute() {
 
 function openRoutePaneel() {
     zetPlaatsModus(false);
+    sluitAfgerondeMenus();
     navigator.permissions
         ?.query({ name: "geolocation" })
         .then((p) => p.state === "granted" && navigator.geolocation && startLocatie(false))
@@ -2330,8 +2370,15 @@ document.addEventListener("visibilitychange", () => {
 
 const START_MARGE = 50; // meter: verder van het vertrekpunt dan dit = startpunt wordt een tussenstop
 
-async function startVolgen() {
+/**
+ * Start het lopen van de route. Met `hervat` gaat een wandeling verder die al liep
+ * (bijv. nadat de telefoon de pagina opnieuw laadde).
+ */
+async function startVolgen({ hervat = null, metWie = "" } = {}) {
     if (!actieveRoute) return;
+    // De route zoals gekozen vastleggen, vóórdat het startpunt hieronder eventueel een tussenstop wordt
+    const routeGegevens = huidigeRouteGegevens();
+    const lijn = actieveRoute.coords;
     btnVolgen.disabled = true;
     try {
         await vraagLocatie();
@@ -2345,7 +2392,8 @@ async function startVolgen() {
     // en loopt de route vanaf je huidige locatie, zodat je eerst naar het startpunt geleid wordt.
     const vanTekst = routeVanInput.value.trim();
     const startPunt = actieveRoute.punten?.[0]?.latlng || L.latLng(actieveRoute.coords[0]);
-    if (vanTekst && mijnLocatie.distanceTo(startPunt) > START_MARGE) {
+    // (Bij hervatten niet: dan ben je al onderweg en gaan de aanwijzingen verder waar je bent.)
+    if (!hervat && vanTekst && mijnLocatie.distanceTo(startPunt) > START_MARGE) {
         routeStops.forEach((s) => (s.bezocht = false));
         voegStopToe({ latlng: L.latLng(startPunt), label: vanTekst }, { focus: false, vooraan: true });
         routeVanInput.value = ""; // leeg vertrekpunt = mijn locatie
@@ -2369,10 +2417,17 @@ async function startVolgen() {
     document.getElementById("btn-eindpunt").classList.remove("aandacht");
     gewaarschuwd.clear();
     routeStops.forEach((s) => (s.bezocht = false));
+    if (hervat) {
+        // Tussenstops die al achter je liggen stil als bezocht markeren
+        const plek = puntOpRoute(mijnLocatie, actieveRoute);
+        (actieveRoute.stops || []).forEach((s, i) => {
+            if (actieveRoute.stopPosities[i] < plek.positie - 25) s.bezocht = true;
+        });
+    }
     renderStops();
+    actieveWandeling = hervat || beginWandeling(routeGegevens, lijn, metWie);
     document.body.classList.add("volg-modus");
     zetPlaatsModus(false);
-    zetMeldKnop(true);
     btnVolgen.textContent = "■ Stoppen";
     btnVolgen.classList.replace("btn-start", "btn-gevaar-vol");
     navStap.hidden = false;
@@ -2386,8 +2441,8 @@ async function startVolgen() {
 function stopVolgen({ stil = false } = {}) {
     if (!volgen) return;
     volgen = false;
+    beeindigWandeling();
     document.body.classList.remove("volg-modus");
-    zetMeldKnop(false);
     btnVolgen.textContent = "▶ Route starten";
     btnVolgen.classList.replace("btn-gevaar-vol", "btn-start");
     navStap.hidden = true;
@@ -2755,7 +2810,7 @@ function openOpgeslagenRoute(r) {
     (r.stops || []).forEach((st) => voegStopToe(punt(st), { focus: false }));
     const radio = routeForm.querySelector(`input[name="vervoer"][value="${r.vervoer}"]`);
     if (radio) radio.checked = true;
-    planRoute();
+    return planRoute();
 }
 
 opgeslagenLijst.addEventListener("click", async (e) => {
@@ -3043,7 +3098,99 @@ renderOpdrachten();
 
 const introDialoog = document.getElementById("intro-dialoog");
 const afsluitDialoog = document.getElementById("afsluit-dialoog");
-let wandelingStart = null;
+
+// ---------- Wandelingen (gelopen routes) ----------
+// Elke keer dat een route gestart wordt, ontstaat een wandeling. Obstakels die je tijdens het lopen meldt
+// krijgen het id van de wandeling mee; het nagesprek ook. De wandeling staat meteen in localStorage,
+// zodat er niets loskomt als de telefoon de pagina onderweg opnieuw laadt (bijv. na het wisselen naar de camera-app).
+// { id, naam, routeId, route, lijn, metWie, start, einde, ervaring, aanvulling, obstakelIds? (oude nagesprekken) }
+
+const WANDELINGEN_SLEUTEL = "nwo-beat-wandelingen";
+
+function laadWandelingen() {
+    try {
+        return JSON.parse(localStorage.getItem(WANDELINGEN_SLEUTEL)) || [];
+    } catch {
+        return [];
+    }
+}
+
+function bewaarWandelingen() {
+    try {
+        localStorage.setItem(WANDELINGEN_SLEUTEL, JSON.stringify(wandelingen));
+        return true;
+    } catch (err) {
+        console.warn("Opslaan mislukt", err);
+        return false;
+    }
+}
+
+let wandelingen = laadWandelingen();
+let actieveWandeling = null; // loopt nu
+let laatsteWandeling = null; // net afgelopen, voor de afsluitende kaart
+
+/** Obstakels van een wandeling, op nummer. */
+function obstakelsVan(w) {
+    return meldingen
+        .filter((m) => m.wandelingId === w.id || w.obstakelIds?.includes(m.id))
+        .sort((a, b) => (Number(a.nr) || 0) - (Number(b.nr) || 0));
+}
+
+const nagesprekVan = (w) => nagesprekken.find((n) => n.wandelingId === w.id);
+
+function beginWandeling(g, lijn, metWie) {
+    const opgeslagen = g && zoekOpgeslagen(g);
+    const bestemming = g?.naar.label || routeNaarInput.value.trim();
+    // Lijn van de route voor het kaartje bij Afgeronde routes (afgerond, en bij lange routes uitgedund)
+    const stap = Math.ceil(lijn.length / 800) || 1;
+    const w = {
+        id: nieuwId(),
+        naam: opgeslagen ? routeNaam(opgeslagen) : bestemming ? t("Naar {bestemming}", { bestemming }) : "Route",
+        routeId: opgeslagen?.id || "",
+        route: g,
+        lijn: lijn.filter((_, i) => i % stap === 0 || i === lijn.length - 1).map(([lat, lng]) => [+lat.toFixed(5), +lng.toFixed(5)]),
+        metWie: metWie.trim(),
+        start: new Date().toISOString(),
+        einde: null,
+    };
+    wandelingen = [...wandelingen, w];
+    bewaarWandelingen();
+    return w;
+}
+
+function beeindigWandeling() {
+    if (!actieveWandeling) return;
+    actieveWandeling.einde = new Date().toISOString();
+    laatsteWandeling = actieveWandeling;
+    actieveWandeling = null;
+    bewaarWandelingen();
+    werkAfgerondBij();
+}
+
+/** De pagina is opnieuw geladen terwijl er een wandeling liep: verdergaan of afronden. */
+async function vraagWandelingHervatten(w) {
+    const hervatten = await bevestig({
+        titel: "Wandeling hervatten?",
+        tekst: t('De wandeling "{naam}" is nog niet afgerond. Wil je verdergaan waar je was?', { naam: w.naam }),
+        okTekst: "▶ Hervatten",
+        annuleerTekst: "Afronden",
+        icoon: "🚶",
+    });
+    if (!hervatten || !w.route) {
+        w.einde = new Date().toISOString();
+        bewaarWandelingen();
+        laatsteWandeling = w;
+        werkAfgerondBij();
+        openAfsluitKaart();
+        return;
+    }
+    await openOpgeslagenRoute(w.route);
+    if (!actieveRoute) {
+        toast("De route kon niet opnieuw berekend worden. Probeer het zo nog eens.", "fout");
+        return;
+    }
+    await startVolgen({ hervat: w });
+}
 
 function openIntroKaart() {
     if (!actieveRoute) return;
@@ -3061,19 +3208,20 @@ function openIntroKaart() {
 
 introDialoog.addEventListener("close", () => {
     if (introDialoog.returnValue !== "start") return;
-    wandelingStart = new Date().toISOString();
-    startVolgen();
+    startVolgen({ metWie: introDialoog.querySelector('[name="metWie"]').value });
 });
 
 function openAfsluitKaart() {
     afsluitDialoog.querySelector("form").reset();
     afsluitDialoog.returnValue = "";
-    const nieuw = wandelingStart ? meldingen.filter((m) => (m.aangemaakt || "") >= wandelingStart).length : 0;
+    const w = laatsteWandeling;
+    const obstakels = w ? obstakelsVan(w) : [];
+    const nieuw = obstakels.length;
     const klaar = opdrachten.filter((o) => o.gelukt).length;
     const delen = [t(nieuw === 1 ? "{n} obstakel vastgelegd" : "{n} obstakels vastgelegd", { n: nieuw })];
     if (opdrachten.length) delen.push(t("{klaar} van {n} opdrachten ingevuld", { klaar, n: opdrachten.length }));
-    const opnames = wandelingStart
-        ? [...meldingen, ...opdrachten].flatMap((x) => x.geluiden || []).filter((g) => g.tijd >= wandelingStart).length
+    const opnames = w
+        ? [...obstakels, ...opdrachten].flatMap((x) => x.geluiden || []).filter((g) => g.tijd >= w.start).length
         : 0;
     delen.push(t(opnames === 1 ? "{n} geluidsopname" : "{n} geluidsopnames", { n: opnames }));
     document.getElementById("afsluit-samenvatting").textContent = t("Onderweg: {delen}.", { delen: delen.join(" · ") });
@@ -3082,12 +3230,10 @@ function openAfsluitKaart() {
 }
 
 // ---------- Nagesprekken ----------
-// Menu in de zijkolom met alle nagesprekken; de nagesprekkaart om er een te houden of in te plannen.
+// De nagesprekkaart om een nagesprek te houden of in te plannen. Een nagesprek hoort bij een wandeling (zie Afgeronde routes).
 
 const NAGESPREKKEN_SLEUTEL = "nwo-beat-nagesprekken";
 
-const nagesprekPaneel = document.getElementById("nagesprek-paneel");
-const nagesprekLijst = document.getElementById("nagesprek-lijst");
 const nagesprekDialoog = document.getElementById("nagesprek-dialoog");
 const nagesprekForm = document.getElementById("nagesprek-form");
 const btnNagesprekVerwijder = document.getElementById("btn-nagesprek-verwijder");
@@ -3114,18 +3260,16 @@ function bewaarNagesprekken() {
 let nagesprekken = laadNagesprekken();
 let nagesprekBewerkId = null;
 let nagesprekGewijzigd = false;
-let nagesprekObstakelIds = []; // obstakels die tijdens de besproken wandeling zijn vastgelegd
+let nagesprekWandelingId = null; // de wandeling (afgeronde route) waar het geopende nagesprek over gaat
 
-/** Toont in de nagesprekkaart de obstakels van de wandeling (verwijderde obstakels vallen weg). */
-function renderNagesprekObstakels() {
-    const lijst = nagesprekObstakelIds.map((id) => meldingen.find((m) => m.id === id)).filter(Boolean);
-    document.getElementById("nagesprek-obstakels-blok").hidden = lijst.length === 0;
-    document.getElementById("nagesprek-obstakels").innerHTML = lijst
+/** Lijst met obstakels als knoppen (nagesprekkaart en afgeronde route). */
+function obstakelKnoppenHtml(lijst, attribuut, titel, pijl) {
+    return lijst
         .map((m) => {
             const impact = impactVan(m);
             const details = [m.adres || m.locatie, m.waarom].filter(Boolean);
             return `
-            <li><button type="button" data-nagesprek-obstakel="${m.id}" style="--kleur:${impact.kleur}" title="${escapeHtml(t("Obstakel bewerken"))}">
+            <li><button type="button" ${attribuut}="${m.id}" style="--kleur:${impact.kleur}" title="${escapeHtml(t(titel))}">
                 <span class="obstakel-emoji" aria-hidden="true">${impact.emoji}</span>
                 <span class="obstakel-tekst">
                     <b>${escapeHtml(m.wat)}</b>
@@ -3133,10 +3277,18 @@ function renderNagesprekObstakels() {
                     ${details.map((d) => `<small>${escapeHtml(d)}</small>`).join("")}
                 </span>
                 ${m.fotos?.length ? `<img src="${m.fotos[0]}" alt="">` : ""}
-                <span class="obstakel-pijl" aria-hidden="true">✎</span>
+                <span class="obstakel-pijl" aria-hidden="true">${pijl}</span>
             </button></li>`;
         })
         .join("");
+}
+
+/** Toont in de nagesprekkaart de obstakels van de wandeling (verwijderde obstakels vallen weg). */
+function renderNagesprekObstakels() {
+    const w = wandelingen.find((x) => x.id === nagesprekWandelingId);
+    const lijst = w ? obstakelsVan(w) : [];
+    document.getElementById("nagesprek-obstakels-blok").hidden = lijst.length === 0;
+    document.getElementById("nagesprek-obstakels").innerHTML = obstakelKnoppenHtml(lijst, "data-nagesprek-obstakel", "Obstakel bewerken", "✎");
 }
 
 /** "di 25 nov., 14:00" — of null als er geen datum is. */
@@ -3145,43 +3297,6 @@ function afspraakTekst(n) {
     const datum = new Date(`${n.datum}T${n.tijd || "12:00"}`);
     const dag = datum.toLocaleDateString(taalLocale(), { weekday: "short", day: "numeric", month: "short" });
     return n.tijd ? `${dag}, ${n.tijd}` : dag;
-}
-
-/** Ingeplande gesprekken eerst (vroegste bovenaan), daarna gehouden gesprekken (nieuwste bovenaan). */
-function gesorteerdeNagesprekken() {
-    const sleutel = (n) => `${n.datum || "9999"}T${n.tijd || "99"}`;
-    const open = nagesprekken.filter((n) => !n.gehouden).sort((a, b) => sleutel(a).localeCompare(sleutel(b)));
-    const klaar = nagesprekken.filter((n) => n.gehouden).sort((a, b) => (b.aangemaakt || "").localeCompare(a.aangemaakt || ""));
-    return [...open, ...klaar];
-}
-
-function renderNagesprekken() {
-    document.getElementById("nagesprekken-aantal").textContent = nagesprekken.length;
-    document.getElementById("nagesprek-leeg").hidden = nagesprekken.length > 0;
-    nagesprekLijst.innerHTML = gesorteerdeNagesprekken()
-        .map((n) => {
-            const wanneer =
-                n.moment === "later"
-                    ? [afspraakTekst(n) || t("Nog geen datum"), n.plek].filter(Boolean).join(" · ")
-                    : t("Direct na de route · {datum}", { datum: formatDatum(n.aangemaakt) });
-            const tags = [
-                n.gehouden ? '<span class="tag tag-actief">✓ Gehouden</span>' : '<span class="tag tag-gepland">Gepland</span>',
-                n.geluiden?.length ? `<span class="tag">${t(n.geluiden.length === 1 ? "{n} opname" : "{n} opnames", { n: n.geluiden.length })}</span>` : "",
-            ].join("");
-            return `
-            <li>
-                <button class="lijst-item" type="button" data-nagesprek="${n.id}" style="--kleur:${n.gehouden ? "var(--actief)" : "var(--ink-blauw)"}">
-                    <span class="lijst-icoon">${n.gehouden ? "💬" : "📅"}</span>
-                    <span class="lijst-tekst">
-                        <strong>${escapeHtml(n.wandeling || "Nagesprek")}</strong>
-                        ${n.metWie ? `<small>${escapeHtml(t("Met {wie}", { wie: n.metWie }))}</small>` : ""}
-                        <small>${escapeHtml(wanneer)}</small>
-                        <span class="lijst-tags">${tags}</span>
-                    </span>
-                </button>
-            </li>`;
-        })
-        .join("");
 }
 
 function werkAfspraakVeldenBij() {
@@ -3238,7 +3353,9 @@ function openNagesprek(nagesprek = null, voorinvullen = {}) {
     werkWandelingVeldBij();
     werkAfspraakVeldenBij();
     btnNagesprekVerwijder.hidden = !nagesprek;
-    nagesprekObstakelIds = nagesprek?.obstakelIds || voorinvullen.obstakelIds || [];
+    // Hoort het gesprek bij een gelopen route, dan staat de wandeling al vast en hoef je die niet te kiezen
+    nagesprekWandelingId = nagesprek?.wandelingId || voorinvullen.wandelingId || null;
+    document.getElementById("nagesprek-wandeling-blok").hidden = !!nagesprekWandelingId;
     renderNagesprekObstakels();
     nagesprekOpname.laad(nagesprek?.geluiden || []);
     nagesprekGewijzigd = false;
@@ -3301,7 +3418,7 @@ nagesprekForm.addEventListener("submit", async (e) => {
         bedankt: !!data.bedankt,
         vervolgUitgelegd: !!data.vervolgUitgelegd,
         geluiden: nagesprekOpname.lijst(),
-        obstakelIds: nagesprekObstakelIds,
+        wandelingId: nagesprekWandelingId,
         aangemaakt: vorig?.aangemaakt || nu,
         bijgewerkt: nu,
     };
@@ -3315,7 +3432,7 @@ nagesprekForm.addEventListener("submit", async (e) => {
     }
     nagesprekOpname.commit();
     nagesprekDialoog.close();
-    renderNagesprekken();
+    werkAfgerondBij();
     toast(nagesprek.gehouden ? "Nagesprek opgeslagen" : "Nagesprek ingepland", "succes", 3000);
 });
 
@@ -3334,7 +3451,7 @@ btnNagesprekVerwijder.addEventListener("click", async () => {
     bewaarNagesprekken();
     wisGeluiden((n.geluiden || []).map((g) => g.id));
     nagesprekDialoog.close();
-    renderNagesprekken();
+    werkAfgerondBij();
     toast("Nagesprek verwijderd", "succes", 3000);
 });
 
@@ -3349,29 +3466,284 @@ nagesprekDialoog.addEventListener("close", () => {
     nagesprekDialoog.querySelector(".dicteer-status").hidden = true;
 });
 
-// --- Het menu (paneel in de zijkolom) ---
+// --- Oude nagesprekken (van vóór de wandelingen) een eigen afgeronde route geven ---
+// Zonder vastgelegde obstakels nemen we de obstakels die dezelfde dag vóór het nagesprek zijn gemeld
+// (en na een eventueel eerder nagesprek die dag).
 
-function openNagesprekPaneel() {
+function koppelOudeNagesprekken() {
+    const dag = (iso) => new Date(iso).toDateString();
+    let vorige = null;
+    let gewijzigd = false;
+    for (const n of [...nagesprekken].sort((a, b) => (a.aangemaakt || "").localeCompare(b.aangemaakt || ""))) {
+        if (!n.wandelingId && n.aangemaakt) {
+            const vanaf = vorige && dag(vorige) === dag(n.aangemaakt) ? vorige : "";
+            const obstakelIds = n.obstakelIds?.length
+                ? n.obstakelIds
+                : meldingen
+                      .filter((m) => !m.wandelingId && m.aangemaakt && dag(m.aangemaakt) === dag(n.aangemaakt))
+                      .filter((m) => m.aangemaakt > vanaf && m.aangemaakt <= n.aangemaakt)
+                      .map((m) => m.id);
+            const w = {
+                id: nieuwId(),
+                naam: n.wandeling || "Nagesprek",
+                routeId: n.routeId || "",
+                metWie: n.metWie || "",
+                start: null,
+                einde: n.aangemaakt,
+                obstakelIds,
+            };
+            wandelingen.push(w);
+            n.wandelingId = w.id;
+            gewijzigd = true;
+        }
+        vorige = n.aangemaakt || vorige;
+    }
+    if (gewijzigd) {
+        bewaarWandelingen();
+        bewaarNagesprekken();
+    }
+}
+
+// ---------- Afgeronde routes ----------
+// Menu in de zijkolom met alle gelopen routes. Een route openen toont de obstakels ervan op de kaart
+// (en in een lijst) en het nagesprek: opnames terugluisteren, aantekeningen bekijken en aanvullen.
+
+const afgerondPaneel = document.getElementById("afgerond-paneel");
+const afgerondLijst = document.getElementById("afgerond-lijst");
+const wandelingPaneel = document.getElementById("wandeling-paneel");
+const wandelingNagesprek = document.getElementById("wandeling-nagesprek");
+const wandelingLaag = L.layerGroup().addTo(map);
+let getoondeWandeling = null; // open afgeronde route: de kaart toont dan alleen de obstakels daarvan
+
+/** Afgeronde wandelingen waarin iets is vastgelegd, nieuwste eerst. */
+function afgerondeWandelingen() {
+    const wanneer = (w) => w.start || w.einde || "";
+    return wandelingen
+        .filter((w) => w.einde && (obstakelsVan(w).length || nagesprekVan(w) || w.ervaring || w.aanvulling))
+        .sort((a, b) => wanneer(b).localeCompare(wanneer(a)));
+}
+
+function nagesprekTag(n) {
+    if (!n) return `<span class="tag">${t("Nog geen nagesprek")}</span>`;
+    return n.gehouden
+        ? `<span class="tag tag-actief">${t("✓ Nagesprek gehouden")}</span>`
+        : `<span class="tag tag-gepland">${t("Nagesprek gepland")}</span>`;
+}
+
+function renderAfgerond() {
+    const lijst = afgerondeWandelingen();
+    document.getElementById("afgerond-aantal").textContent = lijst.length;
+    document.getElementById("afgerond-leeg").hidden = lijst.length > 0;
+    afgerondLijst.innerHTML = lijst
+        .map((w) => {
+            const n = nagesprekVan(w);
+            const wie = n?.metWie || w.metWie;
+            const aantal = obstakelsVan(w).length;
+            return `
+            <li>
+                <button class="lijst-item" type="button" data-wandeling="${w.id}" style="--kleur:var(--actief)">
+                    <span class="lijst-icoon">🏁</span>
+                    <span class="lijst-tekst">
+                        <strong>${escapeHtml(w.naam)}</strong>
+                        ${wie ? `<small>${escapeHtml(t("Met {wie}", { wie }))}</small>` : ""}
+                        <small>${escapeHtml(formatDatum(w.start || w.einde))}</small>
+                        <span class="lijst-tags">
+                            <span class="tag">${escapeHtml(t(aantal === 1 ? "{n} obstakel" : "{n} obstakels", { n: aantal }))}</span>
+                            ${nagesprekTag(n)}
+                        </span>
+                    </span>
+                </button>
+            </li>`;
+        })
+        .join("");
+}
+
+/** Antwoorden als lijstje (alleen wat is ingevuld). */
+function antwoordenHtml(regels) {
+    const gevuld = regels.filter(([, waarde]) => waarde);
+    if (!gevuld.length) return "";
+    return `<dl>${gevuld.map(([label, waarde]) => `<dt>${escapeHtml(t(label))}</dt><dd>${escapeHtml(waarde)}</dd>`).join("")}</dl>`;
+}
+
+/** Vult het paneel van de geopende afgeronde route (obstakels en nagesprek). */
+function renderWandeling() {
+    const w = getoondeWandeling;
+    if (!w) return;
+    const n = nagesprekVan(w);
+    const obstakels = obstakelsVan(w);
+    const wie = n?.metWie || w.metWie;
+    document.getElementById("wandeling-naam").textContent = w.naam;
+    document.getElementById("wandeling-info").textContent = [wie && t("Met {wie}", { wie }), formatDatum(w.start || w.einde)]
+        .filter(Boolean)
+        .join(" · ");
+    document.getElementById("wandeling-obstakels-aantal").textContent = obstakels.length;
+    document.getElementById("wandeling-obstakels-leeg").hidden = obstakels.length > 0;
+    document.getElementById("wandeling-obstakels").innerHTML = obstakelKnoppenHtml(obstakels, "data-wandeling-obstakel", "Toon op de kaart", "›");
+
+    wandelingNagesprek.querySelectorAll("audio[src^='blob:']").forEach((a) => URL.revokeObjectURL(a.src));
+    if (!n) {
+        wandelingNagesprek.innerHTML = `
+            <p>${t("Nog geen nagesprek.")}</p>
+            ${antwoordenHtml([["Hoe was de route?", w.ervaring], ["Nog iets vergeten?", w.aanvulling]])}
+            <div class="nagesprek-knoppen">
+                <button class="btn btn-primary" type="button" data-wandeling-nagesprek="direct">${t("▶ Nu houden")}</button>
+                <button class="btn btn-licht" type="button" data-wandeling-nagesprek="later">${t("Inplannen")}</button>
+            </div>`;
+        return;
+    }
+    const status = n.gehouden ? t("✓ Nagesprek gehouden") : [t("Nagesprek gepland"), afspraakTekst(n), n.plek].filter(Boolean).join(" · ");
+    wandelingNagesprek.innerHTML = `
+        <p><strong>${escapeHtml(status)}</strong></p>
+        ${geluidenHtml(n)}
+        ${antwoordenHtml([["Hoe was de route?", n.ervaring], ["Nog iets vergeten?", n.aanvulling], ["Eigen aantekeningen", n.notities]])}
+        <button class="btn ${n.gehouden ? "btn-licht" : "btn-primary"}" type="button" data-wandeling-nagesprek="open">${t(
+            n.gehouden ? "Nagesprek bekijken en bewerken" : "▶ Nu houden"
+        )}</button>`;
+    laadGeluidspelers(wandelingNagesprek);
+}
+
+/** Lijst en geopende route bijwerken na een wijziging (obstakel, nagesprek, wandeling). */
+function werkAfgerondBij() {
+    renderAfgerond();
+    if (getoondeWandeling) renderWandeling();
+}
+
+/** De route en de obstakels van een afgeronde wandeling op de kaart. */
+function toonWandelingOpKaart(w) {
+    wandelingLaag.clearLayers();
+    render();
+    if (w.lijn?.length) {
+        L.polyline(w.lijn, { color: "#fff", weight: 11, interactive: false }).addTo(wandelingLaag);
+        L.polyline(w.lijn, { color: "#5a5aa0", weight: 6, opacity: 0.85, interactive: false }).addTo(wandelingLaag);
+    }
+    const punten = [...(w.lijn || []), ...obstakelsVan(w).map((m) => [m.lat, m.lng])];
+    if (!punten.length) return;
+    const opties =
+        innerWidth > 760
+            ? { paddingTopLeft: [410, 40], paddingBottomRight: [100, 40], maxZoom: 18 }
+            : {
+                  // markers steken 40px boven hun punt uit: onder de topbar blijven
+                  paddingTopLeft: [20, document.querySelector(".topbar").getBoundingClientRect().bottom + 50],
+                  paddingBottomRight: [20, wandelingPaneel.offsetHeight + 16],
+                  maxZoom: 18,
+              };
+    map.fitBounds(L.latLngBounds(punten), opties);
+}
+
+function openAfgerondPaneel() {
     zetPlaatsModus(false);
-    renderNagesprekken();
-    nagesprekPaneel.hidden = false;
+    renderAfgerond();
+    wandelingPaneel.hidden = true;
+    afgerondPaneel.hidden = false;
     meldPaneel.hidden = true;
 }
 
-function sluitNagesprekPaneel() {
-    nagesprekPaneel.hidden = true;
+function sluitAfgerondPaneel() {
+    afgerondPaneel.hidden = true;
     meldPaneel.hidden = false;
 }
 
-document.getElementById("btn-nagesprekken").addEventListener("click", openNagesprekPaneel);
-document.getElementById("btn-nagesprek-paneel-sluit").addEventListener("click", sluitNagesprekPaneel);
-nagesprekPaneel.querySelectorAll("[data-nieuw-nagesprek]").forEach((knop) =>
-    knop.addEventListener("click", () => openNagesprek(null, { moment: knop.dataset.nieuwNagesprek }))
-);
-nagesprekLijst.addEventListener("click", (e) => {
-    const knop = e.target.closest("[data-nagesprek]");
-    const n = knop && nagesprekken.find((x) => x.id === knop.dataset.nagesprek);
-    if (n) openNagesprek(n);
+function openWandeling(w) {
+    getoondeWandeling = w;
+    map.closePopup();
+    renderWandeling();
+    afgerondPaneel.hidden = true;
+    wandelingPaneel.hidden = false;
+    wandelingPaneel.scrollTop = 0;
+    toonWandelingOpKaart(w);
+}
+
+/** Sluit de geopende afgeronde route; de kaart toont weer alle obstakels. */
+function sluitWandeling({ naarLijst = true } = {}) {
+    if (!getoondeWandeling && wandelingPaneel.hidden) return;
+    getoondeWandeling = null;
+    wandelingLaag.clearLayers();
+    map.closePopup();
+    wandelingPaneel.hidden = true;
+    wandelingNagesprek.querySelectorAll("audio[src^='blob:']").forEach((a) => URL.revokeObjectURL(a.src));
+    render();
+    if (naarLijst) openAfgerondPaneel();
+    else meldPaneel.hidden = false;
+}
+
+/** Routepaneel gaat open (bijv. "Route" in een popup): de menu's van de afgeronde routes sluiten. */
+function sluitAfgerondeMenus() {
+    sluitWandeling({ naarLijst: false });
+    afgerondPaneel.hidden = true;
+}
+
+document.getElementById("btn-afgerond").addEventListener("click", openAfgerondPaneel);
+document.getElementById("btn-afgerond-sluit").addEventListener("click", sluitAfgerondPaneel);
+document.getElementById("btn-wandeling-terug").addEventListener("click", () => sluitWandeling());
+document.getElementById("btn-wandeling-sluit").addEventListener("click", () => sluitWandeling({ naarLijst: false }));
+
+afgerondLijst.addEventListener("click", (e) => {
+    const knop = e.target.closest("[data-wandeling]");
+    const w = knop && wandelingen.find((x) => x.id === knop.dataset.wandeling);
+    if (w) openWandeling(w);
+});
+
+// Obstakel in de lijst: op de kaart tonen met de popup (daar staan alle gegevens en de knop Bewerken)
+document.getElementById("wandeling-obstakels").addEventListener("click", (e) => {
+    const knop = e.target.closest("[data-wandeling-obstakel]");
+    const m = knop && meldingen.find((x) => x.id === knop.dataset.wandelingObstakel);
+    if (!m) return;
+    map.setView([m.lat, m.lng], Math.max(map.getZoom(), 17));
+    markers.get(m.id)?.openPopup();
+});
+
+wandelingNagesprek.addEventListener("click", (e) => {
+    const knop = e.target.closest("[data-wandeling-nagesprek]");
+    const w = getoondeWandeling;
+    if (!knop || !w) return;
+    const n = nagesprekVan(w);
+    if (knop.dataset.wandelingNagesprek === "open" && n) {
+        openNagesprek(n);
+        // Gepland gesprek dat je nu houdt: alvast als gehouden aanvinken
+        if (!n.gehouden) {
+            nagesprekForm.elements.gehouden.checked = true;
+            nagesprekGewijzigd = true;
+        }
+        return;
+    }
+    openNagesprek(null, {
+        moment: knop.dataset.wandelingNagesprek,
+        wandelingId: w.id,
+        wandeling: w.naam,
+        routeId: w.routeId || "",
+        metWie: w.metWie || "",
+        ervaring: w.ervaring || "",
+        aanvulling: w.aanvulling || "",
+    });
+    if (w.ervaring || w.aanvulling) nagesprekGewijzigd = true;
+});
+
+document.getElementById("btn-wandeling-verwijder").addEventListener("click", async () => {
+    const w = getoondeWandeling;
+    if (!w) return;
+    const ja = await bevestig({
+        titel: "Route uit de lijst verwijderen?",
+        tekst: "De route en het nagesprek (met opnames) worden uit de lijst gehaald. De obstakels blijven op de kaart staan.",
+        okTekst: "Ja, verwijderen",
+        icoon: "🗑️",
+        gevaar: true,
+    });
+    if (!ja) return;
+    const n = nagesprekVan(w);
+    if (n) {
+        nagesprekken = nagesprekken.filter((x) => x !== n);
+        bewaarNagesprekken();
+        wisGeluiden((n.geluiden || []).map((g) => g.id));
+    }
+    wandelingen = wandelingen.filter((x) => x !== w);
+    bewaarWandelingen();
+    sluitWandeling();
+    toast("Route uit de lijst verwijderd", "succes", 3000);
+});
+
+// Obstakelformulier dicht: de lijst bij een geopende afgeronde route bijwerken
+dialoog.addEventListener("close", () => {
+    if (getoondeWandeling) renderWandeling();
 });
 
 // --- Vanuit de afsluitende kaart door naar het nagesprek ---
@@ -3383,37 +3755,39 @@ afsluitDialoog.addEventListener("change", (e) => {
 });
 afsluitDialoog.addEventListener("close", () => {
     const keuze = afsluitDialoog.querySelector('input[name="nagesprek"]:checked')?.value;
-    const naar = routeNaarInput.value.trim();
     const velden = afsluitDialoog.querySelector("form").elements;
     const ervaring = velden.ervaring.value.trim();
     const aanvulling = velden.aanvulling.value.trim();
     btnAfsluitOk.textContent = "Afronden ✓";
     stopDicteren();
     afsluitDialoog.querySelector(".dicteer-status").hidden = true;
+    if (afsluitDialoog.returnValue !== "klaar") return;
+
+    const w = laatsteWandeling;
+    if (w) {
+        w.ervaring = ervaring;
+        w.aanvulling = aanvulling;
+        bewaarWandelingen();
+        werkAfgerondBij();
+    }
+    // Route afgerond: terug naar het hoofdmenu. Het nagesprek opent daar bovenop.
+    sluitRoutePaneel();
+
     // Zonder keuze voor een nagesprek, maar wel antwoorden ingevuld: toch de nagesprekkaart openen,
-    // zodat de antwoorden opgeslagen kunnen worden.
-    if (afsluitDialoog.returnValue !== "klaar" || (!keuze && !ervaring && !aanvulling)) return;
-    // Is de gelopen route opgeslagen? Dan staat die alvast geselecteerd.
-    const g = huidigeRouteGegevens();
-    const opgeslagen = g && zoekOpgeslagen(g);
+    // zodat de antwoorden ook in het nagesprek komen.
+    if (!keuze && !ervaring && !aanvulling) return;
     openNagesprek(null, {
         moment: keuze,
-        routeId: opgeslagen?.id || "",
-        wandeling: opgeslagen
-            ? routeNaam(opgeslagen)
-            : naar
-              ? t("{datum} – naar {naar}", { datum: new Date().toLocaleDateString(taalLocale(), { day: "numeric", month: "short" }), naar })
-              : new Date().toLocaleDateString(taalLocale(), { day: "numeric", month: "short" }),
+        wandelingId: w?.id,
+        wandeling: w?.naam || "",
+        routeId: w?.routeId || "",
+        metWie: w?.metWie || "",
         ervaring,
         aanvulling,
-        // Obstakels die tijdens deze wandeling zijn gepind
-        obstakelIds: wandelingStart ? meldingen.filter((m) => (m.aangemaakt || "") >= wandelingStart).map((m) => m.id) : [],
     });
     // Antwoorden van de eindkaart nog niet opgeslagen: waarschuwen als je de nagesprekkaart zomaar sluit
     if (ervaring || aanvulling) nagesprekGewijzigd = true;
 });
-
-renderNagesprekken();
 
 // ---------- Taal gewisseld (zie i18n.js) ----------
 // Vaste teksten vertaalt i18n.js zelf; hier tekenen we opnieuw wat variabelen bevat.
@@ -3424,7 +3798,7 @@ document.addEventListener("taalgewijzigd", () => {
     renderStops();
     renderOpgeslagen();
     renderOpdrachten();
-    renderNagesprekken();
+    werkAfgerondBij();
     renderNagesprekObstakels();
     werkOpslaanKnopBij();
     if (locatieMarker) {
@@ -3444,7 +3818,19 @@ document.addEventListener("taalgewijzigd", () => {
 
 // ---------- Start ----------
 
-render();
+// Vragen of de browser onze gegevens niet zomaar mag opruimen (zonder melding; mag mislukken)
+navigator.storage?.persist?.().catch(() => {});
+
+laadMeldingen().then((lijst) => {
+    meldingen = lijst;
+    meldingenGeladen = true;
+    koppelOudeNagesprekken();
+    render();
+    renderAfgerond();
+    // Liep er nog een wandeling toen de pagina opnieuw geladen werd? Dan verdergaan of afronden.
+    const open = wandelingen.find((w) => !w.einde);
+    if (open) vraagWandelingHervatten(open);
+});
 
 // ---------- Scroll-hint op de panelen ----------
 

@@ -630,11 +630,11 @@ body {
     transform: rotate(90deg);
 }
 
-/* Mijn-locatie-knop (boven de meld-knop) */
+/* Mijn-locatie-knop rechtsonder */
 .locatie-knop {
     position: fixed;
     right: 28px;
-    bottom: 108px;
+    bottom: 32px;
     z-index: 1000;
     width: 52px;
     height: 52px;
@@ -2245,7 +2245,7 @@ textarea.ongeldig,
     }
 
     .locatie-knop {
-        top: 176px;
+        top: 112px;
         bottom: auto;
         right: 12px;
         width: 46px;
@@ -2987,16 +2987,16 @@ textarea.ongeldig,
 
 /* ---------- Nagesprekken ---------- */
 
-#btn-nagesprekken {
+#btn-afgerond {
     background: var(--tw-lichtblauw);
     color: var(--tw-donkerblauw);
 }
 
-#btn-nagesprekken:hover {
+#btn-afgerond:hover {
     background: color-mix(in srgb, var(--tw-lichtblauw) 85%, var(--tw-paars));
 }
 
-#btn-nagesprekken .aantal {
+#btn-afgerond .aantal {
     margin-left: 2px;
 }
 
@@ -3038,4 +3038,60 @@ textarea.ongeldig,
         max-height: 52vh;
         max-height: 52dvh;
     }
+}
+
+/* ---------- Teksten die maar in één taal bestaan ---------- */
+
+html:not([lang="en"]) .alleen-en,
+html[lang="en"] .alleen-nl {
+    display: none;
+}
+
+/* ---------- Afgeronde routes ---------- */
+
+.wandeling-kop {
+    gap: 8px;
+}
+
+.wandeling-kop h2 {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.wandeling-info {
+    margin: -4px 0 0;
+    font-size: 0.88rem;
+    color: var(--grijs);
+}
+
+.wandeling-nagesprek {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.wandeling-nagesprek p {
+    margin: 0;
+    font-size: 0.9rem;
+}
+
+.wandeling-nagesprek dl {
+    margin: 0;
+    font-size: 0.88rem;
+}
+
+.wandeling-nagesprek dt {
+    font-weight: 700;
+    margin-top: 6px;
+}
+
+.wandeling-nagesprek dd {
+    margin: 2px 0 0;
+    white-space: pre-line;
+}
+
+.wandeling-verwijder {
+    align-self: flex-start;
+    margin-top: 8px;
 }

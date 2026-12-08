@@ -13,7 +13,7 @@
     <!-- Leaflet (gratis kaartbibliotheek) -->
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
         integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
-    <link rel="stylesheet" href="styles.css?v=4">
+    <link rel="stylesheet" href="styles.css?v=5">
 </head>
 <body>
     <main id="map" aria-label="Kaart"></main>
@@ -22,7 +22,6 @@
         <header class="kaart-blok topbar">
             <div class="merk">
                 <h1 aria-label="Transect Walk"><span>transect</span><span>walk</span></h1>
-                <span class="subtitle">Tijdelijke blokkades in kaart</span>
             </div>
             <!-- Taalkeuze (bewust in beide talen, zodat iedereen hem vindt) -->
             <div class="taal-keuze" role="group" aria-label="Taal / Language">
@@ -68,8 +67,8 @@
                 <p><strong>Nog geen routes opgeslagen</strong><br>Plan een route en tik op ☆ Opslaan om hem hier terug te vinden.</p>
             </div>
 
-            <button id="btn-nagesprekken" class="btn btn-licht route-menu-knop" type="button">
-                Nagesprekken <span id="nagesprekken-aantal" class="aantal">0</span>
+            <button id="btn-afgerond" class="btn btn-licht route-menu-knop" type="button">
+                Afgeronde routes <span id="afgerond-aantal" class="aantal">0</span>
             </button>
         </aside>
 
@@ -147,21 +146,36 @@
             </div>
         </section>
 
-        <!-- Nagesprekken: plannen, houden en terugkijken -->
-        <section id="nagesprek-paneel" class="kaart-blok paneel nagesprek-paneel" aria-label="Nagesprekken" hidden>
+        <!-- Afgeronde routes: lijst met gelopen routes -->
+        <section id="afgerond-paneel" class="kaart-blok paneel nagesprek-paneel" aria-label="Afgeronde routes" hidden>
             <div class="route-kop">
-                <h2>Nagesprekken</h2>
-                <button class="sluit-knop" type="button" id="btn-nagesprek-paneel-sluit" aria-label="Nagesprekken sluiten">✕</button>
+                <h2>Afgeronde routes</h2>
+                <button class="sluit-knop" type="button" id="btn-afgerond-sluit" aria-label="Afgeronde routes sluiten">✕</button>
             </div>
-            <div class="nagesprek-knoppen">
-                <button class="btn btn-primary" type="button" data-nieuw-nagesprek="direct">▶ Nu houden</button>
-                <button class="btn btn-licht" type="button" data-nieuw-nagesprek="later">Inplannen</button>
+            <ul id="afgerond-lijst" class="lijst"></ul>
+            <div id="afgerond-leeg" class="leeg">
+                <div class="leeg-icoon">🏁</div>
+                <p><strong>Nog geen afgeronde routes</strong><br>Start een route en rond hem af met 🏁 Eindpunt bereikt. Hij komt dan hier te staan.</p>
             </div>
-            <ul id="nagesprek-lijst" class="lijst"></ul>
-            <div id="nagesprek-leeg" class="leeg">
-                <div class="leeg-icoon">💬</div>
-                <p><strong>Nog geen nagesprekken</strong><br>Houd een nagesprek direct na de route, of plan er een in voor later.</p>
+        </section>
+
+        <!-- Eén afgeronde route: obstakels (ook op de kaart) en het nagesprek -->
+        <section id="wandeling-paneel" class="kaart-blok paneel nagesprek-paneel" aria-label="Afgeronde route" hidden>
+            <div class="route-kop wandeling-kop">
+                <button class="sluit-knop" type="button" id="btn-wandeling-terug" aria-label="Terug naar afgeronde routes" title="Terug">←</button>
+                <h2 id="wandeling-naam"></h2>
+                <button class="sluit-knop" type="button" id="btn-wandeling-sluit" aria-label="Sluiten">✕</button>
             </div>
+            <p id="wandeling-info" class="wandeling-info"></p>
+
+            <h3 class="lijst-titel">Obstakels <span id="wandeling-obstakels-aantal" class="aantal">0</span></h3>
+            <ul id="wandeling-obstakels" class="nagesprek-obstakels"></ul>
+            <p id="wandeling-obstakels-leeg" class="opdrachten-leeg" hidden>Tijdens deze route zijn geen obstakels vastgelegd.</p>
+
+            <h3 class="lijst-titel">Nagesprek</h3>
+            <div id="wandeling-nagesprek" class="wandeling-nagesprek"></div>
+
+            <button id="btn-wandeling-verwijder" class="btn btn-klein btn-gevaar wandeling-verwijder" type="button">Verwijderen uit de lijst</button>
         </section>
     </div>
 
@@ -171,10 +185,6 @@
             <circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/>
             <path d="M12 1v3M12 20v3M1 12h3M20 12h3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
         </svg>
-    </button>
-
-    <button id="btn-nieuw" class="fab" type="button" aria-label="Obstakel melden">
-        <span class="fab-plus">+</span><span class="fab-tekst">Obstakel</span>
     </button>
 
     <div id="plaats-hint" class="plaats-hint" hidden>
@@ -305,10 +315,15 @@
                 </section>
 
                 <fieldset class="stap">
+                    <legend>Met wie</legend>
+                    <input name="metWie" aria-label="Met wie" maxlength="120" placeholder="Bijv. Sanne (ervaringsdeskundige)">
+                </fieldset>
+
+                <fieldset class="stap">
                     <legend>Voor je begint</legend>
                     <ul class="vink-lijst">
                         <li><label class="vink"><input type="checkbox"> Vertel dat je een aantal vragen stelt wanneer de expert een obstakel ervaart, en dat je dit opneemt en op je telefoon opslaat.</label></li>
-                        <li><label class="vink"><input type="checkbox"> <span>Vertel dat jullie op een aantal plekken tijdens de route opdrachten uitvoeren, en dat je dit noteert in je telefoon <small>(optioneel)</small>.</span></label></li>
+                        <li><label class="vink"><input type="checkbox"> <span><small class="alleen-en">(Optional)</small> Vertel dat jullie op een aantal plekken tijdens de route opdrachten uitvoeren, en dat je dit noteert in je telefoon<span class="alleen-en">.</span> <small class="alleen-nl">(optioneel)</small><span class="alleen-nl">.</span></span></label></li>
                         <li><label class="vink"><input type="checkbox"> Vraag nog een keer toestemming voor de geluidsopnames. Je neemt alleen op bij obstakels en opdrachten.</label></li>
                         <li><label class="vink"><input type="checkbox"> Vraag de expert of er nog vragen zijn voordat jullie beginnen.</label></li>
                     </ul>
@@ -490,7 +505,7 @@
             <div class="dialoog-inhoud">
                 <p class="dicteer-status" hidden role="status"><span class="opname-stip"></span> <span class="dicteer-tekst"></span></p>
 
-                <fieldset class="stap">
+                <fieldset class="stap" id="nagesprek-wandeling-blok">
                     <legend>Wandeling</legend>
                     <select name="routeId" id="nagesprek-route" aria-label="Kies een opgeslagen route"></select>
                     <input name="wandeling" aria-label="Naam van de wandeling" maxlength="120" placeholder="Bijv. Route Centraal – Dam, expert 3" style="margin-top:8px" hidden>
@@ -617,7 +632,7 @@
 
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
         integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-    <script src="i18n.js?v=1"></script>
-    <script src="script.js?v=4"></script>
+    <script src="i18n.js?v=2"></script>
+    <script src="script.js?v=5"></script>
 </body>
 </html>
